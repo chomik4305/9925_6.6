@@ -3163,10 +3163,24 @@ static void cal_work_func(struct work_struct *work)
 static int isg6320_ccic_handle_notification(struct notifier_block *nb,
 					     unsigned long action, void *data)
 {
+#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
 	PD_NOTI_ATTACH_TYPEDEF usb_typec_info = *(PD_NOTI_ATTACH_TYPEDEF *)data;
+	const unsigned int attach_id = PDIC_NOTIFY_ID_ATTACH;
+	const unsigned int otg_id = PDIC_NOTIFY_ID_OTG;
+#if IS_ENABLED(CONFIG_TABLET_MODEL_CONCEPT)
+	const unsigned int host_id = PDIC_NOTIFY_HOST;
+#endif
+#else
+	CC_NOTI_ATTACH_TYPEDEF usb_typec_info = *(CC_NOTI_ATTACH_TYPEDEF *)data;
+	const unsigned int attach_id = CCIC_NOTIFY_ID_ATTACH;
+	const unsigned int otg_id = CCIC_NOTIFY_ID_OTG;
+#if IS_ENABLED(CONFIG_TABLET_MODEL_CONCEPT)
+	const unsigned int host_id = CCIC_NOTIFY_HOST;
+#endif
+#endif
 	struct isg6320_data *pdata = container_of(nb, struct isg6320_data, cpuidle_ccic_nb);
 
-	if (usb_typec_info.id != PDIC_NOTIFY_ID_ATTACH && usb_typec_info.id != PDIC_NOTIFY_ID_OTG)
+	if (usb_typec_info.id != attach_id && usb_typec_info.id != otg_id)
 		return 0;
 
 	if (pdata->pre_attach == usb_typec_info.attach)
@@ -3179,10 +3193,10 @@ static int isg6320_ccic_handle_notification(struct notifier_block *nb,
 
 #if IS_ENABLED(CONFIG_TABLET_MODEL_CONCEPT)
 	//usb host (otg)
-	if (usb_typec_info.rprd == PDIC_NOTIFY_HOST) {
+	if (usb_typec_info.rprd == host_id) {
 		pdata->otg_attach_state = usb_typec_info.rprd;
 		pr_info("[GRIP_%d] otg attach, grip reset skip\n", pdata->ic_num);
-	} else if (usb_typec_info.id == PDIC_NOTIFY_ID_OTG){
+	} else if (usb_typec_info.id == otg_id) {
 		pdata->otg_attach_state = usb_typec_info.attach;
 		pr_info("[GRIP_%d] otg attach, grip reset skip\n", pdata->ic_num);	
 	} else if (pdata->otg_attach_state) {
@@ -3304,7 +3318,7 @@ static int isg6320_parse_dt(struct isg6320_data *data, struct device *dev)
 
 	if (data->gpio_int < 0) {
 		pr_err("[GRIP_%d] get gpio_int err\n", data->ic_num);
-		return -ENODEV;
+		return data->gpio_int;
 	}
 
 	pr_info("[GRIP_%d] gpio_int:%d\n", data->ic_num, data->gpio_int);
@@ -3326,6 +3340,9 @@ static int isg6320_parse_dt(struct isg6320_data *data, struct device *dev)
 
 	if(ret < 0)
 		data->reg_size = 68;
+
+	if (data->reg_size > sizeof(data->setup_reg) / 2)
+		return -EINVAL;
 
 	if (data->ic_num == MAIN_GRIP)
 		ret = of_property_read_u8_array(node, "isg6320,set_reg", data->setup_reg,
@@ -3739,12 +3756,16 @@ static int isg6320_probe(struct i2c_client *client,
 	isg6320_initialize(data);
 	isg6320_set_debug_work(data, ON, SHCEDULE_INTERVAL);
 #endif
-#if IS_ENABLED(CONFIG_PDIC_NOTIFIER) && IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
+#if (IS_ENABLED(CONFIG_CCIC_NOTIFIER) || IS_ENABLED(CONFIG_PDIC_NOTIFIER)) && IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
 	data->pdic_status = OFF;
 	data->pdic_pre_attach = 0;
 	manager_notifier_register(&data->cpuidle_ccic_nb,
-								isg6320_ccic_handle_notification,
-								MANAGER_NOTIFY_PDIC_SENSORHUB);
+				 isg6320_ccic_handle_notification,
+#if IS_ENABLED(CONFIG_PDIC_NOTIFIER)
+				 MANAGER_NOTIFY_PDIC_SENSORHUB);
+#else
+				 MANAGER_NOTIFY_CCIC_SENSORHUB);
+#endif
 #endif
 
 #if IS_ENABLED(CONFIG_FLIP_COVER_DETECTOR_NOTIFIER)
@@ -3812,7 +3833,7 @@ err_kzalloc:
 err:
 	pr_err("[GRIP_%d] # probe fail \n", ic_num);
 
-	return -ENODEV;
+	return ret < 0 ? ret : -ENODEV;
 }
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6,1,0)
 static void isg6320_remove(struct i2c_client *client)
@@ -3824,6 +3845,10 @@ static int isg6320_remove(struct i2c_client *client)
 
 	pr_info("[GRIP_%d] %s\n", data->ic_num, __func__);
 
+#if (IS_ENABLED(CONFIG_CCIC_NOTIFIER) || IS_ENABLED(CONFIG_PDIC_NOTIFIER)) && IS_ENABLED(CONFIG_USB_TYPEC_MANAGER_NOTIFIER)
+	if (data->cpuidle_ccic_nb.notifier_call)
+		manager_notifier_unregister(&data->cpuidle_ccic_nb);
+#endif
 	isg6320_set_debug_work(data, OFF, 0);
 	if (data->enable == ON)
 		isg6320_set_enable(data, OFF);
@@ -3899,6 +3924,7 @@ static const struct of_device_id isg6320_match_table[] = {
 	{ .compatible = "isg6320", },
 	{ },
 };
+MODULE_DEVICE_TABLE(of, isg6320_match_table);
 
 static struct i2c_device_id isg6320_id_table[] = {
 	{"ISG6320", 0},
