@@ -6840,6 +6840,36 @@ static irqreturn_t ufshcd_update_uic_error(struct ufs_hba *hba)
 	return retval;
 }
 
+/* Record only DMA metadata. PRDT extensions can contain inline crypto keys. */
+static void ufshcd_log_fatal_dma(struct ufs_hba *hba)
+{
+	unsigned long pending = READ_ONCE(hba->outstanding_reqs);
+	size_t stride = ufshcd_sg_entry_size(hba);
+	unsigned int tag;
+
+	dev_err(hba->dev, "UFS DMA fatal: pending=%#lx doorbell=%#x\n",
+		pending, ufshcd_readl(hba, REG_UTP_TRANSFER_REQ_DOOR_BELL));
+	for_each_set_bit(tag, &pending, min_t(unsigned int, hba->nutrs, BITS_PER_LONG)) {
+		struct ufshcd_lrb *lrbp = &hba->lrb[tag];
+		struct utp_transfer_req_desc *desc = lrbp->utr_descriptor_ptr;
+		unsigned int len = le16_to_cpu(READ_ONCE(desc->prd_table_length));
+		unsigned int n, count;
+
+		count = hba->quirks & UFSHCD_QUIRK_PRDT_BYTE_GRAN ? len / stride : len;
+		dev_err(hba->dev, "UFS DMA tag=%u dir=%u crypto=%u count=%u ucd=%#llx\n",
+			tag, desc->header.data_direction, desc->header.enable_crypto,
+			count, le64_to_cpu(READ_ONCE(desc->command_desc_base_addr)));
+		for (n = 0; n < min_t(unsigned int, count, SG_UFS); n++) {
+			const struct ufshcd_sg_entry *prd =
+				(const void *)lrbp->ucd_prdt_ptr + n * stride;
+
+			dev_err(hba->dev, "UFS DMA tag=%u segment=%u addr=%#llx size=%#x\n",
+				tag, n, le64_to_cpu(READ_ONCE(prd->addr)),
+				le32_to_cpu(READ_ONCE(prd->size)) + 1);
+		}
+	}
+}
+
 /**
  * ufshcd_check_errors - Check for errors that need s/w attention
  * @hba: per-adapter instance
@@ -6856,6 +6886,10 @@ static irqreturn_t ufshcd_check_errors(struct ufs_hba *hba, u32 intr_status)
 
 	spin_lock(hba->host->host_lock);
 	hba->errors |= UFSHCD_ERROR_MASK & intr_status;
+
+	if ((intr_status & SYSTEM_BUS_FATAL_ERROR) &&
+	    (hba->android_quirks & UFSHCD_ANDROID_QUIRK_32BIT_ADDRESS_DMA))
+		ufshcd_log_fatal_dma(hba);
 
 	if (hba->errors & INT_FATAL_ERRORS) {
 		ufshcd_update_evt_hist(hba, UFS_EVT_FATAL_ERR,
@@ -10455,6 +10489,8 @@ EXPORT_SYMBOL_GPL(ufshcd_dealloc_host);
  */
 static int ufshcd_set_dma_mask(struct ufs_hba *hba)
 {
+	if (hba->android_quirks & UFSHCD_ANDROID_QUIRK_32BIT_ADDRESS_DMA)
+		return dma_set_mask_and_coherent(hba->dev, DMA_BIT_MASK(32));
 	if (hba->android_quirks & UFSHCD_ANDROID_QUIRK_36BIT_ADDRESS_DMA)
 		return dma_set_mask_and_coherent(hba->dev, DMA_BIT_MASK(36));
 	if (hba->capabilities & MASK_64_ADDRESSING_SUPPORT) {
