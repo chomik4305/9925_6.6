@@ -3351,7 +3351,7 @@ static ssize_t camera_ois_autotest_show(struct device *dev,
 		return sprintf(buf, "%s\n", wide_buffer);
 	} else {
 		err("OIS power is not enabled.");
-		return sprintf(buf, "%s,%d,%s,%d\n", "fail", sin_x, "fail", sin_y,
+		return sprintf(buf, "%s,%d,%s,%d,%s,%d,%s,%d,%s,%d,%s,%d\n", "fail", sin_x, "fail", sin_y,
 			"fail", sin_x_2nd, "fail", sin_y_2nd, "fail", sin_x_3rd, "fail", sin_y_3rd);
 	}
 }
@@ -3537,7 +3537,7 @@ static ssize_t camera_ois_rawdata_store(struct device *dev,
 
 	if (check_ois_power) {
 		if (count > MAX_GYRO_EFS_DATA_LENGTH || count == 0) {
-			err("%s count is abnormal, count = %d", __func__, count);
+			err("%s count is abnormal, count = %zu", __func__, count);
 			return 0;
 		}
 
@@ -3988,7 +3988,7 @@ static ssize_t camera_ois_read_ext_clock_show(struct device *dev,
 		err("OIS power is not enabled.");
 	}
 
-	return sprintf(buf, "%ld\n", clock);
+	return sprintf(buf, "%u\n", clock);
 }
 
 static ssize_t camera_ois_rear3_read_cross_talk_show(struct device *dev,
@@ -4246,14 +4246,11 @@ static ssize_t camera_rear_camfw_all_show(struct device *dev,
 {
 	#define VER_MAX_SIZE 100
 	int ret;
-	mm_segment_t old_fs;
 	char fw_ver[VER_MAX_SIZE] = {0, };
 	char output[1024] = {0, };
 	char path[128] = {0, };
 	int cnt = 0, loop = 0, i;
 
-	old_fs = get_fs();
-	set_fs(KERNEL_DS);
 
 	sprintf(output, "[RCAM]");
 	cnt = 0;
@@ -4287,7 +4284,6 @@ static ssize_t camera_rear_camfw_all_show(struct device *dev,
 		}
 	}
 
-	set_fs(old_fs);
 
 #ifdef CONFIG_OIS_USE
 	strcat(output, ";[OIS]");
@@ -5186,7 +5182,7 @@ int is_create_sysfs(struct is_core *core)
 	svc_cheating_prevent_device_file_create();
 
 	if (camera_class == NULL) {
-		camera_class = class_create(THIS_MODULE, "camera");
+		camera_class = class_create("camera");
 		if (IS_ERR(camera_class)) {
 			pr_err("Failed to create class(camera)!\n");
 			return PTR_ERR(camera_class);
