@@ -46,9 +46,9 @@
  * published by the Free Software Foundation.
  */
 
-static int sensor_eeprom_probe(struct i2c_client *client,
-	const struct i2c_device_id *id)
+static int sensor_eeprom_probe(struct i2c_client *client)
 {
+	const struct i2c_device_id *id = i2c_client_get_device_id(client);
 	struct is_core *core;
 	static bool probe_retried = false;
 	struct is_device_eeprom *eeprom;
@@ -71,7 +71,7 @@ static int sensor_eeprom_probe(struct i2c_client *client,
 		return -ENODEV;
 	}
 
-	if (id->driver_data >= ROM_ID_REAR && id->driver_data < ROM_ID_MAX) {
+	if (id && id->driver_data >= ROM_ID_REAR && id->driver_data < ROM_ID_MAX) {
 		specific->eeprom_client[id->driver_data] = client;
 		specific->rom_valid[id->driver_data] = true;
 	} else {
@@ -113,13 +113,6 @@ probe_defer:
 	probe_err("core device is not yet probed");
 	return -EPROBE_DEFER;
 
-}
-
-static int sensor_eeprom_remove(struct i2c_client *client)
-{
-	int ret = 0;
-
-	return ret;
 }
 
 #ifdef CONFIG_OF
@@ -173,7 +166,7 @@ static struct i2c_driver sensor_eeprom_driver = {
 #endif
 	},
 	.probe	= sensor_eeprom_probe,
-	.remove	= sensor_eeprom_remove,
+
 	.id_table = sensor_eeprom_idt
 };
 
