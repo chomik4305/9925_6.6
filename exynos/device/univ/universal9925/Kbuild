@@ -12,5 +12,15 @@ obj-y += drivers/muic-mcd/
 obj-y += drivers/samsung/
 obj-y += drivers/staging/android/switch/
 obj-y += drivers/usb/typec/common/
+obj-$(CONFIG_MACH_S5E9925_RAINBOW) += drivers/nfc/nxp/
 obj-y += drivers/usb/typec/manager/
 obj-y += drivers/usb/typec/maxim/
+
+obj-$(CONFIG_MACH_S5E9925_RAINBOW) += drivers/vibrator/
+
+obj-$(CONFIG_R0S_BT_POWER) += drivers/bluetooth/
+obj-$(CONFIG_B0S_BT_BCM43XX) += drivers/bluetooth/bcm43xx.o
+obj-$(CONFIG_LEDS_S2MPB02) += drivers/leds/
+
+obj-$(CONFIG_INPUT_WACOM_WEZ02) += drivers/input/touchscreen/sec_input/wacom/
+obj-$(CONFIG_B0S_UWB_SR100) += drivers/uwb/
