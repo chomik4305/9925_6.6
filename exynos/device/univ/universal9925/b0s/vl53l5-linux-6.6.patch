@@ -1,0 +1,140 @@
+--- a/Makefile
++++ b/Makefile
+@@ -92,21 +92,21 @@
+ 
+ KDIR = /lib/modules/$(shell uname -r)/build
+ 
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/bare_driver/common/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/bare_driver/api/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/bare_driver/dci/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/platform/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/hap/anti_flicker_filter/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/hap/dci_patch_datatype_library/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/hap/depth16/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/hap/depth16_buffer/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/hap/glass_detection/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/hap/long_tail_filter/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/hap/output_target_filter/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/hap/output_target_sort/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/hap/pipe/inc
+-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/hap/range_rotation/inc
++ccflags-y += -I$(src)/inc
++ccflags-y += -I$(src)/bare_driver/common/inc
++ccflags-y += -I$(src)/bare_driver/api/inc
++ccflags-y += -I$(src)/bare_driver/dci/inc
++ccflags-y += -I$(src)/platform/inc
++ccflags-y += -I$(src)/hap/anti_flicker_filter/inc
++ccflags-y += -I$(src)/hap/dci_patch_datatype_library/inc
++ccflags-y += -I$(src)/hap/depth16/inc
++ccflags-y += -I$(src)/hap/depth16_buffer/inc
++ccflags-y += -I$(src)/hap/glass_detection/inc
++ccflags-y += -I$(src)/hap/long_tail_filter/inc
++ccflags-y += -I$(src)/hap/output_target_filter/inc
++ccflags-y += -I$(src)/hap/output_target_sort/inc
++ccflags-y += -I$(src)/hap/pipe/inc
++ccflags-y += -I$(src)/hap/range_rotation/inc
+ 
+ ccflags-y += -Wall -Wno-missing-braces
+ 
+--- a/inc/vl53l5_k_module.h
++++ b/inc/vl53l5_k_module.h
+@@ -73,7 +73,7 @@
+ 
+ int vl53l5_k_spi_probe(struct spi_device *device);
+ 
+-int vl53l5_k_spi_remove(struct spi_device *device);
++void vl53l5_k_spi_remove(struct spi_device *device);
+ 
+ int vl53l5_k_setup(struct vl53l5_k_module_t *p_module);
+ 
+--- a/inc/vl53l5_k_module_data.h
++++ b/inc/vl53l5_k_module_data.h
+@@ -80,7 +80,7 @@
+ #ifdef CONFIG_SENSORS_VL53L5_SUPPORT_UAPI
+ #include <uapi/linux/sensor/range_sensor.h>
+ #endif
+-#include <linux/sensor/sensors_core.h> //for sec dump
++#include "sensors_core.h" //for sec dump
+ #include <linux/input.h> 	//for input_dev
+ #endif
+ struct vl53l5_k_module_t {
+--- a/src/vl53l5_k_module.c
++++ b/src/vl53l5_k_module.c
+@@ -98,13 +98,13 @@
+ 
+ #include <linux/uaccess.h>
+ #include <linux/firmware.h>
+-#include <linux/sensor/sensors_core.h>
+ #ifdef CONFIG_SENSORS_VL53L5_QCOM
+ #include <linux/spi/spi-msm-geni.h> //for sec qc spi config
+ #endif
+ #include <linux/spi/spidev.h>
+ #include <linux/platform_device.h>
+ #include <linux/of_platform.h>
++#include <linux/pinctrl/consumer.h>
+ 
+ #ifdef CONFIG_SENSORS_VL53L5_SLSI
+ extern int sensors_register(struct device **dev, void *drvdata,
+@@ -2083,9 +2083,8 @@
+ 	return status;
+ }
+ 
+-int vl53l5_k_spi_remove(struct spi_device *device)
+-{
+-	int status = 0;
++void vl53l5_k_spi_remove(struct spi_device *device)
++{
+ 	struct vl53l5_k_module_t *p_module = spi_get_drvdata(device);
+ 
+ 	LOG_FUNCTION_START("");
+@@ -2096,8 +2095,6 @@
+ 	kref_put(&p_module->spi_info.ref, memory_release);
+ 
+ 	LOG_FUNCTION_END(status);
+-	status = vl53l5_k_convert_error_to_linux_error(status);
+-	return status;
+ }
+ #ifdef STM_VL53L5_SUPPORT_SEC_CODE
+ void vl53l5_k_spi_shutdown(struct spi_device *device)
+--- a/platform/inc/vl53l5_types.h
++++ b/platform/inc/vl53l5_types.h
+@@ -92,7 +92,9 @@
+ #include <vector>
+ #endif
+ 
+-#if !defined(_MSC_VER) && !defined(__BORLANDC__)
++#if defined(__KERNEL__)
++#include <linux/types.h>
++#elif !defined(_MSC_VER) && !defined(__BORLANDC__)
+ #include <stdbool.h>
+ #else
+ #pragma once
+--- a/platform/src/vl53l5_platform.c
++++ b/platform/src/vl53l5_platform.c
+@@ -65,7 +65,11 @@
+ #include <linux/delay.h>
+ #include <linux/slab.h>
+ #include <linux/spi/spi.h>
++#ifdef __KERNEL__
++#include <linux/stddef.h>
++#else
+ #include <stddef.h>
++#endif
+ #include <linux/fs.h>
+ #include <asm/uaccess.h>
+ 
+--- a/hap/output_target_sort/inc/vl53l5_output_target_sort_funcs.h
++++ b/hap/output_target_sort/inc/vl53l5_output_target_sort_funcs.h
+@@ -69,7 +69,11 @@
+ #include "dci_luts.h"
+ #include "vl53l5_ots_defs.h"
+ #include "vl53l5_ots_luts.h"
++#ifdef __KERNEL__
++#include <linux/stddef.h>
++#else
+ #include <stddef.h>
++#endif
+ 
+ #include "vl53l5_types.h"
+ #include "vl53l5_results_config.h"
