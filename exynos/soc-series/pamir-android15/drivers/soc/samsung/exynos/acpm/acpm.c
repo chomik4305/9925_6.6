@@ -278,12 +278,15 @@ void acpm_init_eint_clk_req(u32 eint_num)
 }
 EXPORT_SYMBOL_GPL(acpm_init_eint_clk_req);
 
-void acpm_init_eint_nfc_clk_req(u32 eint_num)
+int acpm_init_eint_nfc_clk_req(u32 eint_num)
 {
 #if defined(CONFIG_SOC_S5E9925)
 	struct ipc_config config;
-	int ret = 0;
+	struct acpm_info *acpm = READ_ONCE(exynos_acpm);
 	unsigned int cmd[4] = {0, };
+
+	if (!acpm)
+		return -EPROBE_DEFER;
 
 	config.cmd = cmd;
 	/* Plugin ID = FLEXPMU */
@@ -296,9 +299,9 @@ void acpm_init_eint_nfc_clk_req(u32 eint_num)
 	config.response = true;
 	config.indirection = false;
 
-	ret = acpm_send_data(exynos_acpm->dev->of_node, 4, &config);
-
-	config.cmd = NULL;
+	return acpm_send_data(acpm->dev->of_node, 4, &config);
+#else
+	return -EOPNOTSUPP;
 #endif
 }
 EXPORT_SYMBOL_GPL(acpm_init_eint_nfc_clk_req);
