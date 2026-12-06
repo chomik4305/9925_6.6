@@ -1291,6 +1291,32 @@ static void exynos_panel_bridge_detach(struct drm_bridge *bridge)
 	drm_connector_cleanup(&ctx->exynos_connector.base);
 }
 
+static bool exynos_panel_is_s6e3hae(const struct exynos_panel *ctx)
+{
+	return of_device_is_compatible(ctx->dev->of_node, "samsung,s6e3hae-rainbow-b0");
+}
+
+static bool exynos_panel_s6e3hae_needs_reinit(struct exynos_panel *ctx)
+{
+	struct mipi_dsi_device *dsi = to_mipi_dsi_device(ctx->dev);
+	u8 mode;
+	int ret;
+
+	mutex_lock(&ctx->panel_cmd_lock);
+	ret = mipi_dsi_dcs_get_power_mode(dsi, &mode);
+	mutex_unlock(&ctx->panel_cmd_lock);
+	if (ret) {
+		panel_warn(ctx, "cannot check panel power mode: %d\n", ret);
+		return false;
+	}
+
+	if (mode & MIPI_DSI_DCS_POWER_MODE_DISPLAY)
+		return false;
+
+	panel_warn(ctx, "reinitializing blank panel (power mode %#04x)\n", mode);
+	return true;
+}
+
 static void exynos_panel_enable(struct drm_bridge *bridge)
 {
 	struct exynos_panel *ctx = bridge_to_exynos_panel(bridge);
@@ -1298,6 +1324,15 @@ static void exynos_panel_enable(struct drm_bridge *bridge)
 	struct exynos_drm_connector_state *exynos_conn_state =
 		to_exynos_connector_state(exynos_conn->base.state);
 	const struct drm_display_mode *current_mode = &ctx->current_mode->mode;
+
+	if (ctx->enabled && exynos_panel_is_s6e3hae(ctx) &&
+	    !is_panel_tui(ctx) && !need_panel_recovery(ctx) &&
+	    exynos_panel_s6e3hae_needs_reinit(ctx)) {
+		/* The panel is still powered. Replay its init with DSIM active. */
+		if (!ctx->panel.funcs->enable(&ctx->panel))
+			exynos_conn_state->adjusted_fps = drm_mode_vrefresh(current_mode);
+		return;
+	}
 
 	if (exynos_conn_state->is_lp_transition && ctx->enabled) {
 		panel_info(ctx, "skip in lp mode transition\n");
@@ -1783,6 +1818,12 @@ int exynos_panel_probe(struct mipi_dsi_device *dsi)
 	ctx->bl->props.brightness = ctx->desc->dft_brightness;
 
 	drm_panel_init(&ctx->panel, dev, ctx->desc->panel_func, DRM_MODE_CONNECTOR_DSI);
+
+	/* Adopt the bootloader state so DRM runs the first disable/unprepare. */
+	if (ctx->enabled && exynos_panel_is_s6e3hae(ctx)) {
+		ctx->panel.prepared = true;
+		ctx->panel.enabled = true;
+	}
 
 	drm_panel_add(&ctx->panel);
 
