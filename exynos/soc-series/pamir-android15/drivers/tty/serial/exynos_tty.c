@@ -28,6 +28,7 @@
 #define SUPPORT_SYSRQ
 #endif
 
+#include <linux/rcupdate.h>
 #include <linux/dmaengine.h>
 #include <linux/dma-mapping.h>
 #include <linux/module.h>
@@ -106,6 +107,17 @@ enum s3c24xx_port_type {
 static LIST_HEAD(drvdata_list);
 s3c_wake_peer_t s3c2410_serial_wake_peer[CONFIG_SERIAL_SAMSUNG_UARTS];
 EXPORT_SYMBOL_GPL(s3c2410_serial_wake_peer);
+
+static void exynos_serial_wake_bt_peer(struct uart_port *port)
+{
+	s3c_wake_peer_t wake_peer;
+
+	rcu_read_lock();
+	wake_peer = READ_ONCE(s3c2410_serial_wake_peer[BLUETOOTH_UART_PORT_LINE]);
+	if (wake_peer)
+		wake_peer(port);
+	rcu_read_unlock();
+}
 
 #define UART_LOOPBACK_MODE	(0x1 << 0)
 #define UART_DBG_MODE		(0x1 << 1)
@@ -714,9 +726,9 @@ static void exynos_serial_start_tx(struct uart_port *port)
 		return;
 
 	if (ourport->port.line == BLUETOOTH_UART_PORT_LINE &&
-			s3c2410_serial_wake_peer[BLUETOOTH_UART_PORT_LINE]) {
+			READ_ONCE(s3c2410_serial_wake_peer[BLUETOOTH_UART_PORT_LINE])) {
 		if (ourport->wake_peer_en) {
-			s3c2410_serial_wake_peer[BLUETOOTH_UART_PORT_LINE](port);
+			exynos_serial_wake_bt_peer(port);
 		} else
 			ourport->wake_peer_pended = 1;
 	}
@@ -2431,7 +2443,7 @@ static int exynos_serial_pm_notifier(struct notifier_block *notifier,
 					ourport->wake_peer_pended = 0;
 					if (ourport->port.line == BLUETOOTH_UART_PORT_LINE &&
 							s3c2410_serial_wake_peer[BLUETOOTH_UART_PORT_LINE])
-						s3c2410_serial_wake_peer[BLUETOOTH_UART_PORT_LINE](&ourport->port);
+						exynos_serial_wake_bt_peer(&ourport->port);
 				}
 				break;
 		}
@@ -3160,7 +3172,7 @@ static int s3c24xx_serial_prepare(struct device *dev)
 			ourport->wake_peer_pended = 0;
 			if (ourport->port.line == BLUETOOTH_UART_PORT_LINE &&
 					s3c2410_serial_wake_peer[BLUETOOTH_UART_PORT_LINE])
-				s3c2410_serial_wake_peer[BLUETOOTH_UART_PORT_LINE](port);
+				exynos_serial_wake_bt_peer(port);
 		}
 	}
 
