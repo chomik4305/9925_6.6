@@ -1447,6 +1447,7 @@ void dpp_reg_configure_params(u32 id, struct dpp_params_info *p,
 		const unsigned long attr)
 {
 	const struct dpu_fmt *fmt = dpu_find_fmt_info(p->format);
+	u32 deadlock_cycles = p->rcv_num * 51;
 
 	if (test_bit(DPP_ATTR_SRAMC, &attr))
 		sramc_reg_set_rsc_config(id, p);
@@ -1477,11 +1478,13 @@ void dpp_reg_configure_params(u32 id, struct dpp_params_info *p,
 		idma_reg_set_comp(id, p->comp_type, p->rcv_num, p->blk_size);
 
 	/*
-	 * To check HW stuck
-	 * dead_lock min: 17ms (17ms: 1-frame time, rcv_time: 1ms)
-	 * but, considered DVFS 3x level switch (ex: 200 <-> 600 Mhz)
+	 * The existing timeout allows a threefold clock change. S5E9925
+	 * DISP can switch from 50 MHz to 800 MHz before the next shadow
+	 * update. Keep the 17 ms minimum even at the top DISP OPP.
 	 */
-	idma_reg_set_deadlock(id, 1, p->rcv_num * 51);
+	if (IS_ENABLED(CONFIG_SOC_S5E9925) && test_bit(DPP_ATTR_IDMA, &attr))
+		deadlock_cycles = max(deadlock_cycles, 800000U * 17);
+	idma_reg_set_deadlock(id, 1, deadlock_cycles);
 
 #if defined(DMA_BIST)
 	idma_reg_set_test_pattern(id, 0, pattern_data);
