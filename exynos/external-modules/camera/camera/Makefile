@@ -499,3 +499,9 @@ subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/vendor/mcd_v2
 endif
 
 subdir-ccflags-y += -I$(FULL_CAM_PATH)/camera/camera-pp
+
+# r0s uses the S22 CSI D/C-PHY provider alongside the Pablo ISP.
+ifeq ($(CONFIG_MACH_S5E9925_RAINBOW),y)
+obj-m += phy-exynos-mipi.o
+phy-exynos-mipi-y := hardware/phy-exynos-mipi.o
+endif
