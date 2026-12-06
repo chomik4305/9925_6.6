@@ -203,6 +203,7 @@ struct decon_config {
 	struct decon_mode	mode;
 	struct decon_urgent	urgent;
 	struct exynos_dsc	dsc;
+	const u8		*dsc_pps;
 	unsigned int		out_bpc;
 	unsigned int		in_bpc;
 	unsigned int		fps;
