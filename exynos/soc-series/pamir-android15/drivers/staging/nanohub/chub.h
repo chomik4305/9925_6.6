@@ -232,6 +232,10 @@ struct chub_baaw {
 
 #define CHUB_IRQ_PIN_MAX (5)
 struct contexthub_ipc_info {
+#ifdef CONFIG_SENSORS_SSP
+	struct workqueue_struct *ssp_rx_queue;
+#endif
+
 	u32 cur_err;
 	int err_cnt[CHUB_ERR_MAX];
 	struct device *dev;
@@ -419,6 +423,16 @@ static inline int chub_wake_lock_active(struct wakeup_source *ws)
 	}
 
 	return ws->active;
+}
+
+static inline const char *contexthub_default_firmware(struct contexthub_ipc_info *chub)
+{
+	const char *name;
+
+	if (!of_property_read_string(chub->dev->of_node, "os-name", &name))
+		return name;
+
+	return OS_IMAGE_DEFAULT;
 }
 
 static inline int contexthub_read_in_reset(struct contexthub_ipc_info *chub)
@@ -688,7 +702,7 @@ static inline int contexthub_imgloader_init(struct contexthub_ipc_info *chub)
 
 	if (!chub->multi_os) {
 		ret |= contexthub_imgloader_desc_init(chub,
-				&chub->chub_img_desc[i], OS_IMAGE_DEFAULT, i);
+				&chub->chub_img_desc[i], contexthub_default_firmware(chub), i);
 		i++;
 	} else {
 		do {
@@ -716,12 +730,14 @@ static inline int contexthub_imgloader_mem_setup(struct imgloader_desc *desc, co
 static inline int contexthub_download_image(struct contexthub_ipc_info *chub, int idx)
 {
 	const struct firmware *entry;
+	const char *name;
 	int ret = 0;
 	void *chub_addr = NULL;
 
 	if (!chub->multi_os) {
-		nanohub_dev_info(chub->dev, "%s: download %s\n", __func__, OS_IMAGE_DEFAULT);
-		ret = request_firmware(&entry, OS_IMAGE_DEFAULT, chub->dev);
+		name = contexthub_default_firmware(chub);
+		nanohub_dev_info(chub->dev, "%s: download %s\n", __func__, name);
+		ret = request_firmware(&entry, name, chub->dev);
 		chub_addr = chub->sram;
 	} else {
 		nanohub_dev_info(chub->dev, "%s: download %s\n", __func__, os_image[idx]);
