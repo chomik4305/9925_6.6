@@ -524,6 +524,12 @@ static int exynos_ufs_init(struct ufs_hba *hba)
 	/* set features, such as caps or quirks */
 	exynos_ufs_set_features(hba);
 
+	/* Keep page-bounded segments and avoid high DMA addresses on r0s. */
+	if (of_machine_is_compatible("samsung,s5e9925"))
+		hba->host->dma_boundary = PAGE_SIZE - 1;
+	if (of_machine_is_compatible("samsung,r0s"))
+		hba->android_quirks |= UFSHCD_ANDROID_QUIRK_32BIT_ADDRESS_DMA;
+
 	exynos_ufs_fmp_init(hba);
 
 	exynos_ufs_srpmb_config(hba);
