@@ -64,6 +64,10 @@ config SND_SOC_SAMSUNG_EXYNOS9925_SOUND
 	select SND_SOC_SAMSUNG_SLIF
 	select SND_SOC_SAMSUNG_DISPLAYPORT
 
+config SND_SOC_SAMSUNG_RAINBOW_PRINCE
+	tristate "Rainbow-Prince sound card"
+	depends on SND_SOC_SAMSUNG_EXYNOS9925_SOUND
+
 config SND_SOC_SAMSUNG_EXYNOS8825_SOUND
 	tristate "Sound card support on exynos8825"
 	select SND_SOC_SAMSUNG_ABOX
