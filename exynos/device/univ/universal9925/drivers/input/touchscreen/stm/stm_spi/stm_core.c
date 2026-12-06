@@ -1095,7 +1095,9 @@ int stm_ts_input_open(struct input_dev *dev)
 	struct irq_desc *desc = irq_to_desc(ts->irq);
 	int ret;
 
-	cancel_delayed_work_sync(&ts->work_read_info);
+	/* The initial info worker can call this callback itself. */
+	if (current_work() != &ts->work_read_info.work)
+		cancel_delayed_work_sync(&ts->work_read_info);
 
 	mutex_lock(&ts->modechange);
 
@@ -1150,7 +1152,9 @@ void stm_ts_input_close(struct input_dev *dev)
 {
 	struct stm_ts_data *ts = input_get_drvdata(dev);
 
-	cancel_delayed_work_sync(&ts->work_read_info);
+	/* The initial info worker can call this callback itself. */
+	if (current_work() != &ts->work_read_info.work)
+		cancel_delayed_work_sync(&ts->work_read_info);
 
 	if (ts->plat_data->shutdown_called) {
 		input_err(true, &ts->client->dev, "%s shutdown was called\n", __func__);
@@ -1440,8 +1444,8 @@ static int stm_ts_init(struct spi_device *client)
 
 		ret = sec_input_parse_dt(&client->dev);
 		if (ret) {
-			input_err(true, &client->dev, "%s: Failed to parse dt\n", __func__);
-			goto error_allocate_mem;
+			input_err(true, &client->dev, "%s: Failed to parse dt: %d\n", __func__, ret);
+			goto error_allocate_tdata;
 		}
 		tdata = devm_kzalloc(&client->dev,
 				sizeof(struct sec_tclm_data), GFP_KERNEL);
@@ -1469,7 +1473,7 @@ static int stm_ts_init(struct spi_device *client)
 	ts = devm_kzalloc(&client->dev, sizeof(struct stm_ts_data), GFP_KERNEL);
 	if (!ts) {
 		ret = -ENOMEM;
-		goto error_allocate_mem;
+		goto error_allocate_tdata;
 	}
 
 	client->irq = gpio_to_irq(pdata->irq_gpio);
@@ -1588,12 +1592,9 @@ err_fn_init:
 err_register_input_device:
 	wakeup_source_unregister(ts->plat_data->sec_ws);
 err_null_tdata:
-error_allocate_mem:
 #if !IS_ENABLED(CONFIG_QGKI)
 	return -EPROBE_DEFER;
 #endif
-	regulator_put(pdata->dvdd);
-	regulator_put(pdata->avdd);
 error_allocate_tdata:
 error_allocate_pdata:
 	input_err(true, &client->dev, "%s: failed(%d)\n", __func__, ret);
@@ -1642,8 +1643,6 @@ void stm_ts_release(struct spi_device *client)
 
 	ts->plat_data->power(&ts->client->dev, false);
 
-	regulator_put(ts->plat_data->dvdd);
-	regulator_put(ts->plat_data->avdd);
 }
 
 
@@ -1745,17 +1744,46 @@ void stm_ts_spi_shutdown(struct spi_device *client)
 static int stm_ts_pm_suspend(struct device *dev)
 {
 	struct stm_ts_data *ts = dev_get_drvdata(dev);
+	struct sec_ts_plat_data *pdata = ts->plat_data;
+	int ret = 0;
 
-	reinit_completion(&ts->plat_data->resume_done);
+	if (IS_ENABLED(CONFIG_MACH_S5E9925_RAINBOW)) {
+		mutex_lock(&ts->modechange);
+		mutex_lock(&ts->switching_mutex);
+		/* A display transition may leave the controller in touch mode. */
+		if (device_may_wakeup(dev) && !pdata->prox_power_off &&
+		    pdata->power_state == SEC_INPUT_STATE_POWER_ON &&
+		    (pdata->lowpower_mode & SEC_TS_MODE_SPONGE_DOUBLETAP_TO_WAKEUP)) {
+			ret = pdata->lpmode(ts, TO_LOWPOWER_MODE);
+			ts->suspend_aot = !ret;
+		}
+		mutex_unlock(&ts->switching_mutex);
+		mutex_unlock(&ts->modechange);
 
+		if (ret < 0)
+			return ret;
+	}
+
+	reinit_completion(&pdata->resume_done);
 	return 0;
 }
 
 static int stm_ts_pm_resume(struct device *dev)
 {
 	struct stm_ts_data *ts = dev_get_drvdata(dev);
+	struct sec_ts_plat_data *pdata = ts->plat_data;
 
-	complete_all(&ts->plat_data->resume_done);
+	complete_all(&pdata->resume_done);
+
+	if (ts->suspend_aot) {
+		mutex_lock(&ts->modechange);
+		mutex_lock(&ts->switching_mutex);
+		ts->suspend_aot = false;
+		if (pdata->enabled && pdata->power_state == SEC_INPUT_STATE_LPM)
+			pdata->lpmode(ts, TO_TOUCH_MODE);
+		mutex_unlock(&ts->switching_mutex);
+		mutex_unlock(&ts->modechange);
+	}
 
 	return 0;
 }
