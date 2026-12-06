@@ -104,7 +104,7 @@ void sensor_gn3_cis_set_mode_group(u32 mode)
 	sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG] = MODE_GROUP_NONE;
 	sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = MODE_GROUP_NONE;
 	sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = MODE_GROUP_NONE;
-	sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS] = MODE_GROUP_NONE;
+	sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] = MODE_GROUP_NONE;
 
 	switch (mode) {
 	case SENSOR_GN3_4080X3060_30FPS_CROP_R10 :
@@ -198,10 +198,10 @@ void sensor_gn3_cis_set_mode_group(u32 mode)
 
 	switch (mode) {
 	case SENSOR_GN3_4080X3060_60FPS_R12:
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS] = SENSOR_GN3_4080X3060_30FPS_CROP_R12;
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] = SENSOR_GN3_4080X3060_30FPS_CROP_R12;
 		break;
 	case SENSOR_GN3_4080X3060_60FPS_R10:
-		sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS] = SENSOR_GN3_4080X3060_30FPS_CROP_R10;
+		sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] = SENSOR_GN3_4080X3060_30FPS_CROP_R10;
 		break;
 	}
 
@@ -209,7 +209,7 @@ void sensor_gn3_cis_set_mode_group(u32 mode)
 															sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG],
 															sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2],
 															sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4],
-															sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS]);
+															sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP]);
 }
 #endif
 
@@ -508,7 +508,7 @@ int sensor_gn3_cis_init(struct v4l2_subdev *subdev)
 	sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG] = MODE_GROUP_NONE;
 	sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN2] = MODE_GROUP_NONE;
 	sensor_gn3_mode_groups[SENSOR_GN3_MODE_LN4] = MODE_GROUP_NONE;
-	sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS] = MODE_GROUP_NONE;
+	sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] = MODE_GROUP_NONE;
 
 	sensor_gn3_cis_data_calculation(sensor_gn3_pllinfos[setfile_index], cis->cis_data);
 
@@ -1136,6 +1136,7 @@ int sensor_gn3_cis_check_12bit(cis_shared_data *cis_data,
 		*next_fast_change_idx =
 			sensor_gn3_spec_mode_retention_attr[*next_mode].fast_change_idx;
 		*load_sram_idx = sensor_gn3_spec_mode_retention_attr[*next_mode].load_sram_idx;
+		break;
 	case SENSOR_12BIT_STATE_PSEUDO_12BIT:
 	default:
 		ret = -1;
@@ -1196,7 +1197,7 @@ int sensor_gn3_cis_check_cropped_remosaic(cis_shared_data *cis_data,
 	int ret = 0;
 	u32 zoom_ratio = 0;
 
-	if (sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS] == MODE_GROUP_NONE) {
+	if (sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP] == MODE_GROUP_NONE) {
 		ret = -1;
 		goto EXIT;
 	}
@@ -1208,7 +1209,7 @@ int sensor_gn3_cis_check_cropped_remosaic(cis_shared_data *cis_data,
 		goto EXIT;
 	}
 
-	*next_mode = sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS];
+	*next_mode = sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP];
 
 	if (zoom_ratio == cis_data->pre_remosaic_zoom_ratio) {
 		*next_fast_change_idx = cur_fast_change_idx;
@@ -1224,13 +1225,25 @@ int sensor_gn3_cis_check_cropped_remosaic(cis_shared_data *cis_data,
 		err("%s : fast change idx is none!!", __func__);
 		ret = -1;
 	} else {
-		//apply ABS_1
-		*next_fast_change_idx = SENSOR_GN3_ABS_1_FAST_CHANGE_IDX;
+		*next_fast_change_idx =
+			sensor_gn3_spec_mode_retention_attr[*next_mode].fast_change_idx;
 		*load_sram_idx = sensor_gn3_spec_mode_retention_attr[*next_mode].load_sram_idx;
 	}
 
 EXIT:
 	return ret;
+}
+
+static bool sensor_gn3_use_direct_setfile(unsigned int mode)
+{
+	/* On r0s, these modes must replace the geometry from the preceding stream. */
+	return IS_ENABLED(CONFIG_MACH_R0S_EUR_OPENX) &&
+		(mode == SENSOR_GN3_4080X3060_60FPS_R10 ||
+		 mode == SENSOR_GN3_4080X2720_60FPS_R10 ||
+		 mode == SENSOR_GN3_4080X2720_60FPS_R12 ||
+		 mode == SENSOR_GN3_4080X2296_60FPS_R10 ||
+		 mode == SENSOR_GN3_2040X1532_120FPS ||
+		 mode == SENSOR_GN3_2040X1148_240FPS);
 }
 
 int sensor_gn3_cis_update_seamless_mode(struct v4l2_subdev *subdev)
@@ -1271,6 +1284,10 @@ int sensor_gn3_cis_update_seamless_mode(struct v4l2_subdev *subdev)
 	}
 
 	next_mode = sensor_gn3_mode_groups[SENSOR_GN3_MODE_DEFAULT];
+	if (sensor_gn3_use_direct_setfile(mode) ||
+	    sensor_gn3_use_direct_setfile(next_mode))
+		return 0;
+
 	if (next_mode == MODE_GROUP_NONE) {
 		err("mode group is none");
 		ret = -1;
@@ -1482,6 +1499,8 @@ int sensor_gn3_cis_mode_change(struct v4l2_subdev *subdev, u32 mode)
 		sensor_gn3_cis_set_mode_group(mode);
 
 		fast_change_idx = sensor_gn3_spec_mode_retention_attr[mode].fast_change_idx;
+		if (sensor_gn3_use_direct_setfile(mode))
+			fast_change_idx = GN3_FCI_NONE;
 
 		if (fast_change_idx != GN3_FCI_NONE) {
 			load_sram_idx = sensor_gn3_spec_mode_retention_attr[mode].load_sram_idx;
@@ -1794,7 +1813,7 @@ int sensor_gn3_cis_retention_prepare(struct v4l2_subdev *subdev)
 		ret |= is_sensor_read16(cis->client, 0x19C4, &check);
 		I2C_MUTEX_UNLOCK(cis->i2c_lock);
 		if (wait_cnt >= time_out_cnt) {
-			err("check 0x19C4 (0x%x) fail!!");
+			err("check 0x19C4 (0x%x) fail!!", check);
 			goto p_err;
 		}
 	}
@@ -1835,7 +1854,7 @@ int sensor_gn3_cis_retention_crc_check(struct v4l2_subdev *subdev)
 		ret |= is_sensor_read16(cis->client, 0x010E, &check);
 		I2C_MUTEX_UNLOCK(cis->i2c_lock);
 		if (wait_cnt >= time_out_cnt) {
-			err("check 0x010E (0x%x) fail!!");
+			err("check 0x010E (0x%x) fail!!", check);
 			break;
 		}
 	}
@@ -2106,7 +2125,7 @@ int sensor_gn3_cis_wait_streamoff(struct v4l2_subdev *subdev)
 		ret |= is_sensor_read16(cis->client, 0x19C4, &check);
 		I2C_MUTEX_UNLOCK(cis->i2c_lock);
 		if (wait_cnt >= time_out_cnt) {
-			err("check 0x19C4 (0x%x) fail!!");
+			err("check 0x19C4 (0x%x) fail!!", check);
 			goto p_err;
 		}
 	}
@@ -2219,6 +2238,20 @@ int sensor_gn3_cis_stream_on(struct v4l2_subdev *subdev)
 		is_sensor_write16(cis->client, 0x6F12, 0x0001);
 	}
 #endif
+
+	/* Apply the stock GN3 stream setting for the current capture mode. */
+	ret = is_sensor_write16(client, 0x6028, 0x2002);
+	if (!ret)
+		ret = is_sensor_write16(client, 0x602A, 0x812A);
+	if (!ret)
+		ret = is_sensor_write16(client, 0x6F12,
+			cis_data->is_data.scene_mode == AA_SCENE_MODE_HYPERLAPSE ||
+			cis_data->is_data.scene_mode == AA_SCENE_MODE_PRO_MODE ?
+			0x0101 : 0x0001);
+	if (ret) {
+		I2C_MUTEX_UNLOCK(cis->i2c_lock);
+		goto p_err;
+	}
 
 	is_sensor_read16(client, 0x0B30, &fast_change_idx);
 
@@ -3046,7 +3079,7 @@ int sensor_gn3_cis_get_max_analog_gain(struct v4l2_subdev *subdev, u32 *max_agai
 	if (!aeb_on) {
 		if (cis_data->cur_remosaic_zoom_ratio >= 200
 			&& cis_data->cur_remosaic_zoom_ratio <= 290) {
-			mode = sensor_gn3_mode_groups[SENSOR_GN3_MODE_ABS];
+			mode = sensor_gn3_mode_groups[SENSOR_GN3_MODE_RMS_CROP];
 		} else if (cis_data->cur_12bit_mode == SENSOR_12BIT_STATE_REAL_12BIT) {
 			mode = sensor_gn3_mode_groups[SENSOR_GN3_MODE_IDCG];
 		} else if (cis_data->cur_lownoise_mode == IS_CIS_LN2) {
