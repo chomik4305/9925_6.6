@@ -379,6 +379,7 @@ exynos_drm_crtc_duplicate_state(struct drm_crtc *crtc)
 	copy->freed_win_mask = 0;
 	copy->win_inserted = false;
 	copy->skip_frameupdate = false;
+	copy->defer_release_event = false;
 	copy->tui_changed = false;
 	copy->bts_fps_ptr = NULL;
 	copy->boost_bts_fps = 0;
