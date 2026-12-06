@@ -70,6 +70,23 @@
 		dma-heap,secure_sysmmu;
 	};
 
+	camera_dma_heap: camera_dma_heap {
+		compatible = "samsung,dma-heap-cma";
+		memory-region = <&camera_cma>;
+		dma-heap,name = "camera";
+		dma-heap,alignment = <0x10000>;
+		status = "disabled";
+	};
+
+	camera_uncached_dma_heap: camera_uncached_dma_heap {
+		compatible = "samsung,dma-heap-cma";
+		memory-region = <&camera_cma>;
+		dma-heap,name = "camera-uncached";
+		dma-heap,alignment = <0x10000>;
+		dma-heap,uncached;
+		status = "disabled";
+	};
+
 	secure_camera_dma_heap {
 		compatible = "samsung,dma-heap-carveout";
 		memory-region = <&secure_camera>;
@@ -101,6 +118,18 @@
 &reserved_memory {
 	#address-cells = <2>;
 	#size-cells = <1>;
+
+	/* Stock 786 MiB rbin pool rounded up to a 4 MiB CMA pageblock. */
+	camera_cma: camera-cma {
+		compatible = "shared-dma-pool";
+		size = <0x31400000>;
+		alloc-ranges = <0x9 0x80000000 0x80000000>,
+			       <0x9 0x00000000 0x80000000>,
+			       <0x8 0xa0000000 0x60000000>;
+		alignment = <0x0 0x00400000>;
+		reusable;
+		status = "disabled";
+	};
 
 	crypto: crypto {
 		compatible = "shared-dma-pool";
