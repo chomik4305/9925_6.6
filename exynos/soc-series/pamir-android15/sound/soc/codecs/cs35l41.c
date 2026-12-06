@@ -2050,6 +2050,12 @@ static int cs35l41_main_amp_event(struct snd_soc_dapm_widget *w,
 	return ret;
 }
 
+#if IS_ENABLED(CONFIG_MACH_R0S_EUR_OPENX) || IS_ENABLED(CONFIG_MACH_B0S_EUR_OPENX)
+#define CS35L41_SPK_WIDGET "AMP SPK"
+#else
+#define CS35L41_SPK_WIDGET "SPK"
+#endif
+
 static const struct snd_soc_dapm_widget cs35l41_dapm_widgets[] = {
 
 	SND_SOC_DAPM_SPK("DSP1 Preload", NULL),
@@ -2058,7 +2064,7 @@ static const struct snd_soc_dapm_widget cs35l41_dapm_widgets[] = {
 				SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_PRE_PMD),
 	SND_SOC_DAPM_OUT_DRV_E("DSP1", SND_SOC_NOPM, 0, 0, NULL, 0,
 				cs35l41_dsp_load_ev, SND_SOC_DAPM_POST_PMU),
-	SND_SOC_DAPM_OUTPUT("SPK"),
+	SND_SOC_DAPM_OUTPUT(CS35L41_SPK_WIDGET),
 
 	SND_SOC_DAPM_AIF_IN("ASPRX1", NULL, 0, CS35L41_SP_ENABLES, 16, 0),
 	SND_SOC_DAPM_AIF_IN("ASPRX2", NULL, 0, CS35L41_SP_ENABLES, 17, 0),
@@ -2187,8 +2193,8 @@ static const struct snd_soc_dapm_route cs35l41_audio_map[] = {
 	{"DRE", "Switch", "CLASS H"},
 	{"Main AMP", NULL, "CLASS H"},
 	{"Main AMP", NULL, "DRE"},
-	{"SPK", NULL, "Main AMP"},
-	{"SPK", NULL, "Hibernate"},
+	{CS35L41_SPK_WIDGET, NULL, "Main AMP"},
+	{CS35L41_SPK_WIDGET, NULL, "Hibernate"},
 
 	{"PCM Source", "ASP", "ASPRX1"},
 	{"PCM Source", "DSP", "DSP1"},
@@ -2617,24 +2623,28 @@ static int cs35l41_boost_config(struct cs35l41_private *cs35l41,
 
 static int cs35l41_set_pdata(struct cs35l41_private *cs35l41)
 {
-	struct cs35l41_classh_cfg *classh = &cs35l41->pdata.classh_config;
+	struct cs35l41_platform_data *pdata = &cs35l41->pdata;
+	struct cs35l41_classh_cfg *classh = &pdata->classh_config;
 	int ret;
 
-	/* Set Platform Data */
-	/* Required */
-	if (cs35l41->pdata.bst_ipk &&
-			cs35l41->pdata.bst_ind && cs35l41->pdata.bst_cap) {
-		ret = cs35l41_boost_config(cs35l41, cs35l41->pdata.bst_ind,
-					cs35l41->pdata.bst_cap,
-					cs35l41->pdata.bst_ipk);
-		if (ret) {
-			dev_err(cs35l41->dev, "Error in Boost DT config\n");
-			return ret;
-		}
+	if (pdata->bst_ipk && pdata->bst_ind && pdata->bst_cap) {
+		ret = cs35l41_boost_config(cs35l41, pdata->bst_ind,
+					   pdata->bst_cap, pdata->bst_ipk);
+	} else if ((IS_ENABLED(CONFIG_MACH_R0S_EUR_OPENX) ||
+		    IS_ENABLED(CONFIG_MACH_B0S_EUR_OPENX)) &&
+		   !pdata->bst_ind && !pdata->bst_cap &&
+		   pdata->bst_ipk >= 1600 && pdata->bst_ipk <= 4500) {
+		/* Rainbow uses the chip's boost defaults with a board-specific peak limit. */
+		ret = regmap_update_bits(cs35l41->regmap, CS35L41_BSTCVRT_PEAK_CUR,
+					 CS35L41_BST_IPK_MASK,
+					 ((pdata->bst_ipk - 1600) / 50 + 0x10)
+					 << CS35L41_BST_IPK_SHIFT);
 	} else {
 		dev_err(cs35l41->dev, "Incomplete Boost component DT config\n");
 		return -EINVAL;
 	}
+	if (ret)
+		return dev_err_probe(cs35l41->dev, ret, "Failed to configure Boost\n");
 
 	/* Optional */
 	if (cs35l41->pdata.sclk_frc)
@@ -2937,6 +2947,7 @@ static int cs35l41_handle_of_data(struct device *dev,
 				  struct cs35l41_private *cs35l41)
 {
 	struct device_node *np = dev->of_node;
+	const char *dsp_part;
 	unsigned int val;
 	int ret;
 	size_t	num_fast_switch;
@@ -2949,8 +2960,11 @@ static int cs35l41_handle_of_data(struct device *dev,
 	if (!np)
 		return 0;
 
-	cs35l41->dt_name = devm_kstrdup_const(cs35l41->dev, np->name,
-					      GFP_KERNEL);
+	if (of_property_read_string(np, "cirrus,dsp-part-name", &dsp_part))
+		dsp_part = np->name;
+	cs35l41->dt_name = devm_kstrdup_const(cs35l41->dev, dsp_part, GFP_KERNEL);
+	if (!cs35l41->dt_name)
+		return -ENOMEM;
 
 	ret = of_property_count_strings(np, "cirrus,fast-switch");
 	if (ret < 0) {
