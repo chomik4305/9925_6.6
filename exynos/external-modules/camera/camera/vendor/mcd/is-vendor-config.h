@@ -23,7 +23,11 @@
 
 #define USE_CAMERA_ACTUATOR_12BIT_POSITION
 
-#if defined(CONFIG_CAMERA_RSV_V01)
+#if defined(CONFIG_MACH_R0S_EUR_OPENX)
+#include "rsw_v11/is-vendor-config_rsw_v11.h"
+#elif defined(CONFIG_MACH_B0S_EUR_OPENX)
+#include "rsv/is-vendor-config_rsv_v03.h"
+#elif defined(CONFIG_CAMERA_RSV_V01)
 #include "rsv/is-vendor-config_rsv_v01.h"
 #elif defined(CONFIG_CAMERA_RSV_V02)
 #include "rsv/is-vendor-config_rsv_v02.h"
