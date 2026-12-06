@@ -418,6 +418,7 @@ int is_sec_ldo_enable(struct device *dev, char *name, bool on);
 int is_sec_rom_power_on(struct is_core *core, int position);
 int is_sec_rom_power_off(struct is_core *core, int position);
 void remove_dump_fw_file(void);
+int is_get_remosaic_cal_buf(int position, char **buf, int *size);
 int is_get_dual_cal_buf(int slave_position, char **buf, int *size);
 int is_sec_sensor_find_front_tof_mode_id(struct is_core *core, char *buf);
 int is_sec_sensor_find_rear_tof_mode_id(struct is_core *core, char *buf);
