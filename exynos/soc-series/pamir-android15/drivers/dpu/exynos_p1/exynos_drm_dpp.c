@@ -359,6 +359,9 @@ static void dpp_convert_plane_state_to_config(struct dpp_params_info *config,
 				const struct drm_display_mode *mode)
 {
 	struct drm_framebuffer *fb = state->base.fb;
+	const struct dpu_fmt *fmt = dpu_find_fmt_info(fb->format->format);
+	bool is_10bpc = fmt && IS_10BPC(fmt);
+	bool stock_lossless = exynos_sbwc_9925_lossless(fb->modifier, is_10bpc);
 	unsigned int simplified_rot;
 	u64 src_w, src_h;
 	u32 padding = 4; /* split case : padding is fixed to 4 */
@@ -395,21 +398,18 @@ static void dpp_convert_plane_state_to_config(struct dpp_params_info *config,
 	} else if (has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SAJC(0), fb->modifier)) {
 		config->comp_type = COMP_TYPE_SAJC;
 		config->blk_size = SAJC_BLK_SIZE_GET(fb->modifier);
-	} else if (has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSY, 0),
+	} else if (!stock_lossless &&
+		   has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSY, 0),
 				fb->modifier)) {
 		int lossy[] = {0, SBWC_BLK_32x2, SBWC_BLK_32x3, SBWC_BLK_32x4};
 
 		config->comp_type = COMP_TYPE_SBWCL;
 		config->blk_size = lossy[SBWCL_MOD_RATIO_GET(fb->modifier)];
-	} else if (has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSLESS, 0),
+	} else if (stock_lossless ||
+		   has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSLESS, 0),
 				fb->modifier)) {
-		const struct dpu_fmt *fmt_info =
-			dpu_find_fmt_info(fb->format->format);
-		bool is_10bpc = IS_10BPC(fmt_info);
-		int lossless[] = {SBWC_BLK_32x4, SBWC_BLK_32x5};
-
 		config->comp_type = COMP_TYPE_SBWC;
-		config->blk_size = lossless[is_10bpc];
+		config->blk_size = is_10bpc ? SBWC_BLK_32x5 : SBWC_BLK_32x4;
 	} else {
 		config->comp_type = COMP_TYPE_NONE;
 	}
