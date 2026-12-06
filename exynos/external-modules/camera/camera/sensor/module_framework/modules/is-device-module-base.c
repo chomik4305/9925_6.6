@@ -1360,7 +1360,12 @@ static int sensor_module_probe(struct platform_device *pdev)
 		return ret;
 	}
 
+	if (id >= ARRAY_SIZE(core->sensor))
+		return dev_err_probe(dev, -EINVAL, "invalid camera sensor ID %u\n", id);
+
 	device = &core->sensor[id];
+	if (!test_bit(IS_SENSOR_PROBE, &device->state))
+		return dev_err_probe(dev, -EPROBE_DEFER, "waiting for camera sensor %u\n", id);
 
 	if ((of_property_read_bool(dev->of_node, "preload_setfile") &&
 	     device->setfile_preload_retry < MODULE_SETFILE_PRELOAD_TRY * SENSOR_MAX_ENUM) &&
