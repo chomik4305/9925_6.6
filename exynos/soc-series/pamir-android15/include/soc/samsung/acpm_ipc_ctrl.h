@@ -103,4 +103,6 @@ static inline int acpm_get_nfc_log_buf(struct nfc_clk_req_log **buf, u32 *last_p
 }
 #endif
 
+int acpm_init_eint_nfc_clk_req(u32 eint_num);
+
 #endif
