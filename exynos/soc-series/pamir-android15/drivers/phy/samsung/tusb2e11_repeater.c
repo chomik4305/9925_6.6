@@ -130,53 +130,45 @@ static int tusb2e11_read_reg(struct tusb2e11_data *tud, u8 reg, u8 *data, int le
 }
 
 static int tusb2e11_fill_tune_param(struct tusb2e11_data *tud,
-				struct device_node *node)
+				   struct device_node *node, bool legacy)
 {
-	struct device *dev = tud->dev;
-	struct device_node *child = NULL;
-	struct tusb2e11_tune_param *tune_param;
-	size_t size = sizeof(struct tusb2e11_tune_param);
-	int ret;
-	u32 res[2];
-	u32 idx = 0;
+	struct tusb2e11_tune_param *param;
+	unsigned int count = of_get_child_count(node);
 	const char *name;
+	u32 values[2];
+	u8 bytes[2];
+	int ret;
 
-	ret = of_property_read_u32_array(node, "repeater_tune_cnt", &res[0], 1);
-	tud->tune_cnt = res[0];
-
-	dev_info(dev, "%s repeater tune cnt = %d\n", __func__, res[0]);
-
-	tune_param = devm_kzalloc(dev, size * (res[0] + 1), GFP_KERNEL);
-	if (!tune_param)
+	tud->tune_param = devm_kcalloc(tud->dev, count, sizeof(*param), GFP_KERNEL);
+	if (!tud->tune_param)
 		return -ENOMEM;
 
-	tud->tune_param = tune_param;
-
-	for_each_child_of_node(node, child) {
+	param = tud->tune_param;
+	for_each_child_of_node_scoped(node, child) {
 		ret = of_property_read_string(child, "tune_name", &name);
-		if (ret == 0) {
-			memcpy(tune_param[idx].name, name, strlen(name));
-		} else {
-			dev_err(dev, "failed to read tune name from %s node\n", child->name);
+		if (ret)
 			return ret;
-		}
-		ret = of_property_read_u32_array(child, "tune_value", res, 2);
-		if (ret == 0) {
-			tud->tune_param[idx].reg = res[0];
-			tud->tune_param[idx].value = res[1];
-		} else {
-			dev_err(dev, "failed to read tune value from %s node\n", child->name);
-			return -EINVAL;
-		}
-		dev_dbg(dev, "%s, tune name = %s, reg = 0x%x, value = 0x%x\n",
-			 __func__, tud->tune_param[idx].name,
-			 tud->tune_param[idx].reg, tud->tune_param[idx].value);
+		ret = strscpy(param->name, name, sizeof(param->name));
+		if (ret < 0)
+			return ret;
 
-		idx++;
+		if (legacy) {
+			ret = of_property_read_u8_array(child, "tune_value", bytes, 2);
+			if (ret)
+				return ret;
+			param->reg = bytes[0];
+			param->value = bytes[1];
+		} else {
+			ret = of_property_read_u32_array(child, "tune_value", values, 2);
+			if (ret)
+				return ret;
+			param->reg = values[0];
+			param->value = values[1];
+		}
+		param++;
 	}
 
-	tune_param[idx].value = EXYNOS_USB_TUNE_LAST;
-
+	tud->tune_cnt = count;
 	return 0;
 }
 
@@ -194,11 +186,9 @@ static int tusb2e11_ctrl_off(void)
 		}
 		tud->ctrl_sel_status = false;
 		return 0;
-	} else {
-		dev_err(tud->dev, "Failed to get gpio_eusb_ctrl_sel (%d)\n",
-		       tud->gpio_eusb_ctrl_sel);
 	}
-	return -ENODEV;
+
+	return 0;
 }
 
 static int tusb2e11_ctrl_on(void)
@@ -215,11 +205,9 @@ static int tusb2e11_ctrl_on(void)
 		}
 		tud->ctrl_sel_status = true;
 		return 0;
-	} else {
-		dev_err(tud->dev, "Failed to get gpio_eusb_ctrl_sel (%d)\n",
-		       tud->gpio_eusb_ctrl_sel);
 	}
-	return -ENODEV;
+
+	return 0;
 }
 
 static ssize_t
@@ -251,7 +239,7 @@ tusb2e11_repeater_store(struct device *dev,
 	int ret, i;
 	u8 read_data, write_data;
 
-	if (sscanf(buf, "%s %x", tune_name, &tune_val) != 2)
+	if (sscanf(buf, "%29s %x", tune_name, &tune_val) != 2)
 		return -EINVAL;
 
 	if (tud->ctrl_sel_status == false) {
@@ -303,17 +291,22 @@ static int tusb2e11_parse_dt(struct device *dev, struct tusb2e11_data *tud,
 		return -1;
 	}
 
-	tune_node = of_parse_phandle(dev->of_node, "repeater_tune_param", 0);
-	if (tune_node != NULL) {
-		ret = tusb2e11_fill_tune_param(tud, tune_node);
-		if (ret < 0) {
-			dev_err(dev, "can't fill repeater tuning param\n");
-			return -EINVAL;
-		}
-	} else
-		dev_info(dev, "don't need repeater tuning param\n");
+	tune_node = of_parse_phandle(np, "repeater_tune_param", 0);
+	if (tune_node) {
+		ret = tusb2e11_fill_tune_param(tud, tune_node, false);
+	} else {
+		/* The r0s DT uses a child node with byte-sized register/value pairs. */
+		tune_node = of_get_child_by_name(np, "repeater_tune_param");
+		if (tune_node)
+			ret = tusb2e11_fill_tune_param(tud, tune_node, true);
+	}
+	of_node_put(tune_node);
+	if (ret)
+		return dev_err_probe(dev, ret, "invalid repeater tuning parameters\n");
 
 	tud->gpio_eusb_ctrl_sel = of_get_named_gpio(np, "eusb,gpio_eusb_ctrl", 0);
+	if (tud->gpio_eusb_ctrl_sel < 0 && tud->gpio_eusb_ctrl_sel != -ENOENT)
+		return tud->gpio_eusb_ctrl_sel;
 
 	return 0;
 }
@@ -373,14 +366,6 @@ int tusb2e11_power_on(void)
 		tud->tune_param[i].value = read_data;
 	}
 
-	dev_info(tud->dev,
-		 "%s, 0x%x=0x%x, 0x%x=0x%x, 0x%x=0x%x, 0x%x=0x%x 0x%x=0x%x\n",
-		 __func__, tud->tune_param[0].reg, tud->tune_param[0].value,
-		 tud->tune_param[1].reg, tud->tune_param[1].value,
-		 tud->tune_param[2].reg, tud->tune_param[2].value,
-		 tud->tune_param[3].reg, tud->tune_param[3].value,
-		 tud->tune_param[4].reg, tud->tune_param[4].value);
-
 	return 0;
 err:
 	dev_info(tud->dev, "%s: err = %d\n", __func__, ret);
@@ -427,16 +412,16 @@ static int tusb2e11_probe(struct i2c_client *client)
 
 	tud->client = client;
 	tud->pdata = pdata;
-	g_tud = tud;
-
-	ret = gpio_request(tud->gpio_eusb_ctrl_sel, "eusb,gpio_eusb_ctrl");
-	if (ret) {
-		pr_err("failed to gpio_request eusb,gpio_eusb_ctrl\n");
-		goto err_parse_dt;
+	if (gpio_is_valid(tud->gpio_eusb_ctrl_sel)) {
+		ret = devm_gpio_request(&client->dev, tud->gpio_eusb_ctrl_sel,
+					"eusb,gpio_eusb_ctrl");
+		if (ret)
+			goto err_parse_dt;
 	}
 
 	i2c_set_clientdata(client, tud);
 	mutex_init(&tud->i2c_mutex);
+	g_tud = tud;
 
 	/*
 	 * eUSB repeater control should be done with ldo on.
