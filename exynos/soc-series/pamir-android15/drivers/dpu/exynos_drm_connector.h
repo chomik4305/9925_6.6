@@ -48,6 +48,7 @@ struct exynos_display_dsc {
 struct exynos_display_mode {
 	/* @dsc: DSC parameters for the selected mode */
 	struct exynos_display_dsc dsc;
+	const u8 *dsc_pps;
 	/* DSI mode flags in drm_mipi_dsi.h */
 	unsigned long mode_flags;
 	/* command: TE pulse time, video: vbp+vfp time */
