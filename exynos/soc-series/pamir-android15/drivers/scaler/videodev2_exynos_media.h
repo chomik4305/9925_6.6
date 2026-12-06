@@ -108,8 +108,10 @@
 #define __ALIGN_UP(x, a)		(((x) + ((a) - 1)) & ~((a) - 1))
 #endif
 
-#define NV12N_Y_SIZE(w, h)		(__ALIGN_UP((w), 16) * __ALIGN_UP((h), 16))
-#define NV12N_CBCR_SIZE(w, h)		(__ALIGN_UP((__ALIGN_UP((w), 16) * (__ALIGN_UP((h), 16) / 2)), 16))
+/* Keep the stock S5E9925 NV12N padding used by gralloc and the display. */
+#define NV12N_PLANE_PADDING		(IS_ENABLED(CONFIG_SOC_S5E9925) ? 256 : 0)
+#define NV12N_Y_SIZE(w, h)		(__ALIGN_UP((w), 16) * __ALIGN_UP((h), 16) + NV12N_PLANE_PADDING)
+#define NV12N_CBCR_SIZE(w, h)		(__ALIGN_UP((__ALIGN_UP((w), 16) * (__ALIGN_UP((h), 16) / 2) + NV12N_PLANE_PADDING), 16))
 #define NV12N_CBCR_BASE(base, w, h)	((base) + NV12N_Y_SIZE((w), (h)))
 #define NV12N_10B_Y_8B_SIZE(w, h)	(__ALIGN_UP((w), 64) * __ALIGN_UP((h), 16) + 256)
 #define NV12N_10B_Y_2B_SIZE(w, h)	((__ALIGN_UP((w) / 4, 16) * __ALIGN_UP((h), 16) + 64))
