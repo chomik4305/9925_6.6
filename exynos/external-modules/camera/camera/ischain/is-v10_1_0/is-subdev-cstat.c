@@ -268,7 +268,7 @@ static int cstat_dma_out_cfg(struct is_device_ischain *device,
 		    (node->vid == IS_LVN_CSTAT1_FDPIG) ||
 		    (node->vid == IS_LVN_CSTAT2_FDPIG) ||
 		    (node->vid == IS_LVN_CSTAT3_FDPIG)) {
-			mdbgs_ischain(4, "[F%d] WDMA otcrop[%d, %d, %d, %d]\n", device, node->vid,
+			mdbgs_ischain(4, "[F%d] WDMA otcrop[%d, %d, %d, %d]\n", device,
 					ldr_frame->fcount, otcrop->x, otcrop->y, otcrop->w, otcrop->h);
 		} else {
 			mlvinfo("[F%d] WDMA otcrop[%d, %d, %d, %d]\n", device, node->vid,
