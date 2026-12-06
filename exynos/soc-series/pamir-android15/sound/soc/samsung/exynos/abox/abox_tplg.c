@@ -2089,6 +2089,20 @@ static int abox_tplg_link_load(struct snd_soc_component *cmpnt, int index,
 				continue;
 			link->platforms->name = dev_name(data->dev_platform);
 			link->ignore_suspend = 1;
+			/*
+			 * The b0s topology has no DAPM backends for the speaker
+			 * mute and amplifier reference streams. Calliope handles
+			 * these two PCMs entirely in firmware.
+			 */
+			if (IS_ENABLED(CONFIG_MACH_B0S_EUR_OPENX) && !cfg &&
+			    ((data->id == 107 && !strcmp(dai->name, "calliope_7")) ||
+			     (data->id == 118 && !strcmp(dai->name, "calliope_18")))) {
+				link->dynamic = 0;
+				link->playback_only = link->dpcm_playback;
+				link->capture_only = link->dpcm_capture;
+				link->dpcm_playback = 0;
+				link->dpcm_capture = 0;
+			}
 			break;
 		}
 	}
