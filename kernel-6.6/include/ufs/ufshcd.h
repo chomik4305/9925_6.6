@@ -702,6 +702,9 @@ enum ufshcd_android_quirks {
 	 */
 	UFSHCD_ANDROID_QUIRK_36BIT_ADDRESS_DMA		= 1 << 3,
 
+	/* Restrict UFS DMA to addresses representable in 32 bits. */
+	UFSHCD_ANDROID_QUIRK_32BIT_ADDRESS_DMA		= 1 << 4,
+
 	/* Set IID to one. */
 	UFSHCD_ANDROID_QUIRK_SET_IID_TO_ONE		= 1 << 30,
 
