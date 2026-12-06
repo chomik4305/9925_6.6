@@ -37,10 +37,12 @@ int stm_ts_set_custom_library(struct stm_ts_data *ts)
 	}
 
 	ret = ts->stm_ts_write_sponge(ts, data, 3);
-	if (ret < 0)
+	if (ret < 0) {
 		input_err(true, &ts->client->dev, "%s: Failed to write sponge\n", __func__);
+		return ret;
+	}
 
-		/* read dump info */
+	/* read dump info */
 	data[0] = STM_TS_CMD_SPONGE_LP_DUMP;
 
 	ret = ts->stm_ts_read_sponge(ts, data, 2);
@@ -1144,6 +1146,8 @@ retry_pmode:
 		ts->plat_data->hw_param.mode_change_failed_count++;
 		if (retrycnt < 5)
 			goto retry_pmode;
+		ret = -EIO;
+		goto i2c_error;
 	}
 
 	if (mode)
