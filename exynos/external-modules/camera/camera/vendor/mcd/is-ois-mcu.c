@@ -436,8 +436,11 @@ void ois_mcu_parsing_raw_data(uint8_t *buf, long efs_size, long *raw_data_x, lon
 		}
 	}
 	i++;
-	kstrtol(efs_data_pre, 10, &raw_pre);
-	kstrtol(efs_data_post, 10, &raw_post);
+	if (kstrtol(efs_data_pre, 10, &raw_pre) ||
+	    kstrtol(efs_data_post, 10, &raw_post)) {
+		err_mcu("invalid gyro calibration data");
+		return;
+	}
 	*raw_data_x = sign * (raw_pre * 1000 + raw_post);
 
 	detect_point = false;
@@ -472,8 +475,11 @@ void ois_mcu_parsing_raw_data(uint8_t *buf, long efs_size, long *raw_data_x, lon
 			break;
 		}
 	}
-	kstrtol(efs_data_pre, 10, &raw_pre);
-	kstrtol(efs_data_post, 10, &raw_post);
+	if (kstrtol(efs_data_pre, 10, &raw_pre) ||
+	    kstrtol(efs_data_post, 10, &raw_post)) {
+		err_mcu("invalid gyro calibration data");
+		return;
+	}
 	*raw_data_y = sign * (raw_pre * 1000 + raw_post);
 
 	detect_point = false;
@@ -508,8 +514,11 @@ void ois_mcu_parsing_raw_data(uint8_t *buf, long efs_size, long *raw_data_x, lon
 			break;
 		}
 	}
-	kstrtol(efs_data_pre, 10, &raw_pre);
-	kstrtol(efs_data_post, 10, &raw_post);
+	if (kstrtol(efs_data_pre, 10, &raw_pre) ||
+	    kstrtol(efs_data_post, 10, &raw_post)) {
+		err_mcu("invalid gyro calibration data");
+		return;
+	}
 	*raw_data_z = sign * (raw_pre * 1000 + raw_post);
 
 	info_mcu("%s : X raw_x = %ld, raw_y = %ld, raw_z = %ld\n", __func__, *raw_data_x, *raw_data_y, *raw_data_z);
@@ -687,7 +696,7 @@ int ois_mcu_init(struct v4l2_subdev *subdev)
 		if (val == 0x01) {
 			/* loading gyro data */
 			gyro_data_size = ois_mcu_get_efs_data(mcu, &gyro_data_x, &gyro_data_y, &gyro_data_z);
-			info_mcu("Read Gyro offset data :  0x%04x, 0x%04x, 0x%04x", gyro_data_x, gyro_data_y, gyro_data_z);
+			info_mcu("Read Gyro offset data :  0x%04lx, 0x%04lx, 0x%04lx", gyro_data_x, gyro_data_y, gyro_data_z);
 			gyro_data_x = gyro_data_x * scale_factor;
 			gyro_data_y = gyro_data_y * scale_factor;
 			gyro_data_z = gyro_data_z * scale_factor;
@@ -3014,26 +3023,23 @@ int ois_mcu_set_coef(struct v4l2_subdev *subdev, u8 coef)
 	return ret;
 }
 
-int ois_mcu_shift(struct v4l2_subdev *subdev)
+static void ois_mcu_shift(struct v4l2_subdev *subdev, s16 *value)
 {
 	struct is_ois *ois = NULL;
 	struct ois_mcu_dev *mcu = NULL;
 	struct is_mcu *is_mcu = NULL;
 	u8 data[2];
-	int ret = 0;
 
 	mcu = (struct ois_mcu_dev *)v4l2_get_subdevdata(subdev);
 	if(!mcu) {
 		err("%s, mcu is NULL", __func__);
-		ret = -EINVAL;
-		return ret;
+		return;
 	}
 
 	is_mcu = (struct is_mcu *)v4l2_get_subdev_hostdata(subdev);
 	if(!is_mcu) {
 		err("%s, is_mcu is NULL", __func__);
-		ret = -EINVAL;
-		return ret;
+		return;
 	}
 
 	ois = is_mcu->ois;
@@ -3048,7 +3054,6 @@ int ois_mcu_shift(struct v4l2_subdev *subdev)
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_CENTER_Y1, data[0]);
 	is_mcu_set_reg(mcu->regs[OM_REG_CORE], R_OIS_CMD_CENTER_Y2, data[1]);
 
-	return ret;
 }
 
 int ois_mcu_set_centering(struct v4l2_subdev *subdev)
@@ -3289,7 +3294,7 @@ long ois_mcu_open_fw(struct is_core *core)
 	setup_binary_loader(&mcu_bin, 3, -EAGAIN, NULL, NULL);
 	ret = request_binary(&mcu_bin, IS_MCU_PATH, IS_MCU_FW_NAME, mcu->dev);
 	if (ret) {
-		err_mcu("request_firmware was failed(%ld)\n", ret);
+		err_mcu("request_firmware was failed(%d)\n", ret);
 		ret = 0;
 		goto request_err;
 	}
