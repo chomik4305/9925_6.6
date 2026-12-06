@@ -472,6 +472,9 @@ static int power_reset_cp(struct modem_ctl *mc)
 #if IS_ENABLED(CONFIG_SOC_S5E8825)
 		mif_info("cp mbox set interrupt 6");
 		cp_mbox_set_interrupt(CP_MBOX_IRQ_IDX_0, 6);
+#elif IS_ENABLED(CONFIG_MACH_S5E9925_RAINBOW)
+		/* Match the stock r0s CP notification before a normal reset. */
+		cp_mbox_set_interrupt(CP_MBOX_IRQ_IDX_0, 7);
 #endif
 		mif_info("CP aleady Init, try reset\n");
 		cp_mbox_set_interrupt(CP_MBOX_IRQ_IDX_0, mc->int_cp_wakeup);
