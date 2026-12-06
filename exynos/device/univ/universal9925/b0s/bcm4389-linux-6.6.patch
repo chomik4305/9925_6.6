@@ -1,0 +1,2094 @@
+--- a/Makefile
++++ b/Makefile
+@@ -2068,7 +2068,7 @@
+ ifeq ($(srctree),.)
+ DHDCFLAGS += -include $(src)/"dhd_sec_feature.h"
+ else
+-DHDCFLAGS += -include $(srctree)/$(src)/"dhd_sec_feature.h"
++DHDCFLAGS += -include $(src)/"dhd_sec_feature.h"
+ endif
+ else
+ # Jetson uses absolute objtree
+@@ -2088,7 +2088,7 @@
+ ifeq ($(srctree),.)
+ EXTRA_CFLAGS += -I$(src)/include/ -I$(src)/
+ else
+-EXTRA_CFLAGS += -I$(srctree)/$(src)/include/ -I$(srctree)/$(src)/
++EXTRA_CFLAGS += -I$(src)/include/ -I$(src)/
+ endif
+ else
+ # Jeston use absoulte objtree
+--- a/bcm_app_utils.c
++++ b/bcm_app_utils.c
+@@ -28,7 +28,9 @@
+ #ifdef BCMDRIVER
+ #include <osl.h>
+ #define strtoul(nptr, endptr, base) bcm_strtoul((nptr), (endptr), (base))
++#ifndef tolower
+ #define tolower(c) (bcm_isupper((c)) ? ((c) + 'a' - 'A') : (c))
++#endif
+ #else /* BCMDRIVER */
+ #include <stdio.h>
+ #include <string.h>
+--- a/bcmbloom.c
++++ b/bcmbloom.c
+@@ -24,7 +24,11 @@
+ #include <typedefs.h>
+ #include <bcmdefs.h>
+ 
++#ifdef __KERNEL__
++#include <linux/stdarg.h>
++#else
+ #include <stdarg.h>
++#endif
+ 
+ #ifdef BCMDRIVER
+ #include <osl.h>
+--- a/bcmstdlib_s.c
++++ b/bcmstdlib_s.c
+@@ -26,7 +26,11 @@
+ #ifdef BCMDRIVER
+ #include <osl.h>
+ #else /* BCMDRIVER */
++#ifdef __KERNEL__
++#include <linux/stddef.h>
++#else
+ #include <stddef.h>
++#endif
+ #include <string.h>
+ #include <stdlib.h>
+ #endif /* else BCMDRIVER */
+--- a/bcmutils.c
++++ b/bcmutils.c
+@@ -23,7 +23,11 @@
+ 
+ #include <typedefs.h>
+ #include <bcmdefs.h>
++#ifdef __KERNEL__
++#include <linux/stdarg.h>
++#else
+ #include <stdarg.h>
++#endif
+ #ifdef BCMDRIVER
+ #include <osl.h>
+ #include <bcmutils.h>
+@@ -760,7 +764,7 @@
+ 	int8   wd_count[BCM_MWBMAP_WORDS_MAX];  /* free id running count, 1st lvl */
+ #endif /*  ! BCM_MWBMAP_USE_CNTSETBITS */
+ 
+-	uint32 id_bitmap[0];        /* Second level bitmap                        */
++	uint32 id_bitmap[];        /* Second level bitmap                        */
+ } bcm_mwbmap_t;
+ 
+ /* Incarnate a hierarchical multiword bitmap based small index allocator. */
+@@ -1158,7 +1162,7 @@
+ 	uint16  total;     /* total number of ids managed by allocator */
+ 	uint16  start;     /* start value of 16bit ids to be managed */
+ 	int     stack_idx; /* index into stack of available ids */
+-	uint16  stack[0];  /* stack of 16 bit ids */
++	uint16  stack[];  /* stack of 16 bit ids */
+ } id16_map_t;
+ 
+ #define ID16_MAP_SZ(items)      (sizeof(id16_map_t) + \
+@@ -1171,7 +1175,7 @@
+ 
+ typedef struct id16_map_dbg {
+ 	uint16  total;
+-	bool    avail[0];
++	bool    avail[];
+ } id16_map_dbg_t;
+ #define ID16_MAP_DBG_SZ(items)  (sizeof(id16_map_dbg_t) + \
+ 				     (sizeof(bool) * (items)))
+--- a/bcmwifi_channels.c
++++ b/bcmwifi_channels.c
+@@ -29,7 +29,9 @@
+ #ifdef BCMDRIVER
+ #include <osl.h>
+ #define strtoul(nptr, endptr, base) bcm_strtoul((nptr), (endptr), (base))
++#ifndef tolower
+ #define tolower(c) (bcm_isupper((c)) ? ((c) + 'a' - 'A') : (c))
++#endif
+ #else
+ #include <stdio.h>
+ #include <stdlib.h>
+--- a/bcmxtlv.c
++++ b/bcmxtlv.c
+@@ -24,7 +24,11 @@
+ #include <typedefs.h>
+ #include <bcmdefs.h>
+ 
++#ifdef __KERNEL__
++#include <linux/stdarg.h>
++#else
+ #include <stdarg.h>
++#endif
+ 
+ #ifdef BCMDRIVER
+ #include <osl.h>
+--- a/dhd_common.c
++++ b/dhd_common.c
+@@ -4903,8 +4903,8 @@
+ 			dhd_flow_rings_delete(dhd_pub, (uint8)dhd_ifname2idx(dhd_pub->info,
+ 				event->ifname));
+ 		}
+-		/* fall through */
+ #endif /* PCIE_FULL_DONGLE */
++		fallthrough;
+ 	case WLC_E_DEAUTH:
+ 	case WLC_E_DEAUTH_IND:
+ 	case WLC_E_DISASSOC:
+@@ -4949,7 +4949,7 @@
+ 			ifp->post_roam_evt = FALSE;
+ 		}
+ #endif /* DHD_POST_EAPOL_M1_AFTER_ROAM_EVT */
+-		/* fall through */
++		fallthrough;
+ 	default:
+ 		*ifidx = dhd_ifname2idx(dhd_pub->info, event->ifname);
+ 		/* push up to external supp/auth */
+--- a/dhd_custom_exynos.c
++++ b/dhd_custom_exynos.c
+@@ -24,6 +24,7 @@
+  */
+ #include <linux/device.h>
+ #include <linux/gpio.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/of_gpio.h>
+ #include <linux/delay.h>
+ #include <linux/interrupt.h>
+@@ -55,7 +56,8 @@
+ 	*/
+ 
+ #if defined(CONFIG_64BIT)
+-#include <asm-generic/gpio.h>
++#include <linux/gpio.h>
++#include <linux/gpio/consumer.h>
+ #endif /* CONFIG_64BIT */
+ 
+ #ifdef BCMDHD_MODULAR
+@@ -274,7 +276,7 @@
+ 	if (notify_func_callback) {
+ 		notify_func_callback(mmc_host_dev, val);
+ 	} else {
+-		pr_warning("%s: Nobody to notify\n", __FUNCTION__);
++		pr_warn("%s: Nobody to notify\n", __FUNCTION__);
+ 	}
+ #else
+ 	if (val) {
+@@ -310,7 +312,7 @@
+ 	}
+ 
+ 	/* ========== WLAN_PWR_EN ============ */
+-	wlan_pwr_on = of_get_gpio(root_node, 0);
++	wlan_pwr_on = of_get_named_gpio(root_node, "gpios", 0);
+ 	if (!gpio_is_valid(wlan_pwr_on)) {
+ 		WARN(1, "Invalied gpio pin : %d\n", wlan_pwr_on);
+ 		return -ENODEV;
+@@ -329,13 +331,13 @@
+ 	gpio_direction_output(wlan_pwr_on, 0);
+ #endif /* CONFIG_BCMDHD_PCIE */
+ 
+-	gpio_export(wlan_pwr_on, 1);
++	gpiod_export(gpio_to_desc(wlan_pwr_on), false);
+ 	if (wlan_dev)
+-		gpio_export_link(wlan_dev, "WLAN_REG_ON", wlan_pwr_on);
++		gpiod_export_link(wlan_dev, "WLAN_REG_ON", gpio_to_desc(wlan_pwr_on));
+ 
+ #ifdef CONFIG_BCMDHD_OOB_HOST_WAKE
+ 	/* ========== WLAN_HOST_WAKE ============ */
+-	wlan_host_wake_up = of_get_gpio(root_node, 1);
++	wlan_host_wake_up = of_get_named_gpio(root_node, "gpios", 1);
+ 	if (!gpio_is_valid(wlan_host_wake_up)) {
+ 		WARN(1, "Invalied gpio pin : %d\n", wlan_host_wake_up);
+ 		return -ENODEV;
+@@ -346,9 +348,9 @@
+ 		return -ENODEV;
+ 	}
+ 	gpio_direction_input(wlan_host_wake_up);
+-	gpio_export(wlan_host_wake_up, 1);
++	gpiod_export(gpio_to_desc(wlan_host_wake_up), false);
+ 	if (wlan_dev)
+-		gpio_export_link(wlan_dev, "WLAN_HOST_WAKE", wlan_host_wake_up);
++		gpiod_export_link(wlan_dev, "WLAN_HOST_WAKE", gpio_to_desc(wlan_host_wake_up));
+ 
+ 	wlan_host_wake_irq = gpio_to_irq(wlan_host_wake_up);
+ #endif /* CONFIG_BCMDHD_OOB_HOST_WAKE */
+--- a/dhd_custom_sec.c
++++ b/dhd_custom_sec.c
+@@ -724,15 +724,12 @@
+ int write_filesystem(struct file *file, unsigned long long offset,
+ 	unsigned char* data, unsigned int size)
+ {
+-	mm_segment_t oldfs;
++
+ 	int ret;
+ 
+-	oldfs = get_fs();
+-	set_fs(KERNEL_DS);
+ 
+ 	ret = dhd_vfs_write(file, data, size, &offset);
+ 
+-	set_fs(oldfs);
+ 	return ret;
+ }
+ 
+--- a/dhd_debug_linux.c
++++ b/dhd_debug_linux.c
+@@ -1,3 +1,4 @@
++#include <linux/sched/clock.h>
+ /*
+  * DHD debugability Linux os layer
+  *
+--- a/dhd_linux.c
++++ b/dhd_linux.c
+@@ -2611,7 +2611,7 @@
+ 	if (ret < 0) {
+ 		DHD_ERROR(("%s: set cur_etheraddr failed\n", dhd_ifname(&dhd->pub, ifidx)));
+ 	} else {
+-		memcpy(dhd->iflist[ifidx]->net->dev_addr, addr, ETHER_ADDR_LEN);
++		eth_hw_addr_set(dhd->iflist[ifidx]->net, addr);
+ 		if (ifidx == 0)
+ 			memcpy(dhd->pub.mac.octet, addr, ETHER_ADDR_LEN);
+ 	}
+@@ -3005,7 +3005,7 @@
+ 			 * available). Store the address and return. macaddr will be applied
+ 			 * from interface create context.
+ 			 */
+-			(void)memcpy_s(dev->dev_addr, ETH_ALEN, dhdif->mac_addr, ETH_ALEN);
++			eth_hw_addr_set(dev, dhdif->mac_addr);
+ 			return ret;
+ 		}
+ #endif /* WL_STATIC_IF */
+@@ -3103,12 +3103,12 @@
+ 			/* If the receive is not processed inside an ISR,
+ 			 * the softirqd must be woken explicitly to service
+ 			 * the NET_RX_SOFTIRQ.	In 2.6 kernels, this is handled
+-			 * by netif_rx_ni(), but in earlier kernels, we need
++			 * by netif_rx(), but in earlier kernels, we need
+ 			 * to do it manually.
+ 			 */
+ 			bcm_object_trace_opr(skb, BCM_OBJDBG_REMOVE,
+ 				__FUNCTION__, __LINE__);
+-			netif_rx_ni(skb);
++			netif_rx(skb);
+ 		}
+ 	}
+ 
+@@ -3275,7 +3275,7 @@
+ 
+ #ifdef SHOW_LOGTRACE
+ static void
+-dhd_netif_rx_ni(struct sk_buff * skb)
++dhd_netif_rx(struct sk_buff * skb)
+ {
+ 	/* Do not call netif_recieve_skb as this workqueue scheduler is
+ 	 * not from NAPI Also as we are not in INTR context, do not call
+@@ -3283,7 +3283,7 @@
+ 	 * does netif_rx, disables irq, raise NET_IF_RX softirq and
+ 	 * enables interrupts back
+ 	 */
+-	netif_rx_ni(skb);
++	netif_rx(skb);
+ }
+ 
+ static int
+@@ -3410,7 +3410,7 @@
+ 			}
+ #endif /* PCIE_FULL_DONGLE */
+ 			/* Send pkt UP */
+-			dhd_netif_rx_ni(skb);
++			dhd_netif_rx(skb);
+ 		} else	{
+ 			/* Don't send up. Free up the packet. */
+ 			PKTFREE_CTRLBUF(dhdp->osh, skb, FALSE);
+@@ -3489,7 +3489,7 @@
+ 		}
+ 	}
+ exit:
+-	complete_and_exit(&tsk->completed, 0);
++	kthread_complete_and_exit(&tsk->completed, 0);
+ 	dhdp->logtrace_thr_ts.complete_time = OSL_LOCALTIME_NS();
+ }
+ #else
+@@ -3671,7 +3671,7 @@
+ 		skb = PKTTONATIVE(dhdp->osh, pkt);
+ 		skb->dev = dhd->iflist[0]->net;
+ 		/* Send pkt UP */
+-		dhd_netif_rx_ni(skb);
++		dhd_netif_rx(skb);
+ 	}
+ }
+ #endif /* EWP_EDL */
+@@ -3954,7 +3954,7 @@
+ 		}
+ 	}
+ 
+-	complete_and_exit(&tsk->completed, 0);
++	kthread_complete_and_exit(&tsk->completed, 0);
+ }
+ 
+ static void dhd_watchdog(ulong data)
+@@ -4049,7 +4049,7 @@
+ 		}
+ 	}
+ 
+-	complete_and_exit(&tsk->completed, 0);
++	kthread_complete_and_exit(&tsk->completed, 0);
+ }
+ 
+ static void dhd_runtimepm(ulong data)
+@@ -4183,7 +4183,7 @@
+ 			break;
+ 		}
+ 	}
+-	complete_and_exit(&tsk->completed, 0);
++	kthread_complete_and_exit(&tsk->completed, 0);
+ }
+ 
+ #ifdef BCMPCIE
+@@ -6156,7 +6156,7 @@
+ #endif
+ 
+ 		/* dhd_sync_with_dongle has been called in dhd_bus_start or wl_android_wifi_on */
+-		memcpy(net->dev_addr, dhd->pub.mac.octet, ETHER_ADDR_LEN);
++		eth_hw_addr_set(net, dhd->pub.mac.octet);
+ 
+ #ifdef TOE
+ 		/* Get current TOE mode from dongle */
+@@ -6182,7 +6182,7 @@
+ 		if (dhd->rx_napi_netdev == NULL) {
+ 			dhd->rx_napi_netdev = dhd->iflist[ifidx]->net;
+ 			memset(&dhd->rx_napi_struct, 0, sizeof(struct napi_struct));
+-			netif_napi_add(dhd->rx_napi_netdev, &dhd->rx_napi_struct,
++			netif_napi_add_weight(dhd->rx_napi_netdev, &dhd->rx_napi_struct,
+ 				dhd_napi_poll, dhd_napi_weight);
+ 			DHD_INFO(("%s napi<%p> enabled ifp->net<%p,%s> dhd_napi_weight: %d\n",
+ 				__FUNCTION__, &dhd->rx_napi_struct, net,
+@@ -7180,7 +7180,7 @@
+ 	uint32 size = 0, mem_offset = 0;
+ #else
+ 	struct file *filep = NULL;
+-	mm_segment_t fs;
++
+ #endif /* DHD_LINUX_STD_FW_API */
+ 	char *raw_fmts = NULL, *raw_fmts_loc = NULL, *cptr = NULL;
+ 	uint32 read_size = READ_NUM_BYTES;
+@@ -7217,8 +7217,7 @@
+ 	}
+ 	size = fw->size;
+ #else
+-	fs = get_fs();
+-	set_fs(KERNEL_DS);
++
+ 
+ 	filep = dhd_filp_open(fname, O_RDONLY, 0);
+ 	if (IS_ERR(filep) || (filep == NULL)) {
+@@ -7385,8 +7384,6 @@
+ 	if (!IS_ERR(filep))
+ 		dhd_filp_close(filep, NULL);
+ 
+-	set_fs(fs);
+-
+ #endif /* DHD_LINUX_STD_FW_API */
+ 	if (!(count & PC_FOUND_BIT)) {
+ 		sprintf(pc_fn, "0x%08x", pc);
+@@ -7600,7 +7597,7 @@
+ {
+ 	struct file *filep = NULL;
+ 	struct kstat stat;
+-	mm_segment_t fs;
++
+ 	char *raw_fmts =  NULL;
+ 	int logstrs_size = 0;
+ 	int error = 0;
+@@ -7610,8 +7607,6 @@
+ 		return BCME_ERROR;
+ 	}
+ 
+-	fs = get_fs();
+-	set_fs(KERNEL_DS);
+ 
+ 	filep = dhd_filp_open(logstrs_path, O_RDONLY, 0);
+ 
+@@ -7650,7 +7645,7 @@
+ 	if (dhd_parse_logstrs_file(osh, raw_fmts, logstrs_size, temp)
+ 			== BCME_OK) {
+ 		dhd_filp_close(filep, NULL);
+-		set_fs(fs);
++
+ 		return BCME_OK;
+ 	}
+ 
+@@ -7666,7 +7661,6 @@
+ 	if (!IS_ERR(filep))
+ 		dhd_filp_close(filep, NULL);
+ 
+-	set_fs(fs);
+ 	temp->fmts = NULL;
+ 	temp->raw_fmts = NULL;
+ 
+@@ -7678,7 +7672,7 @@
+ 		uint32 *rodata_end)
+ {
+ 	struct file *filep = NULL;
+-	mm_segment_t fs;
++
+ 	int err = BCME_ERROR;
+ 
+ 	if (fname == NULL) {
+@@ -7686,8 +7680,6 @@
+ 		return BCME_ERROR;
+ 	}
+ 
+-	fs = get_fs();
+-	set_fs(KERNEL_DS);
+ 
+ 	filep = dhd_filp_open(fname, O_RDONLY, 0);
+ 	if (IS_ERR(filep) || (filep == NULL)) {
+@@ -7703,8 +7695,6 @@
+ 	if (!IS_ERR(filep))
+ 		dhd_filp_close(filep, NULL);
+ 
+-	set_fs(fs);
+-
+ 	return err;
+ }
+ 
+@@ -7712,7 +7702,7 @@
+ dhd_init_static_strs_array(osl_t *osh, dhd_event_log_t *temp, char *str_file, char *map_file)
+ {
+ 	struct file *filep = NULL;
+-	mm_segment_t fs;
++
+ 	char *raw_fmts =  NULL;
+ 	uint32 logstrs_size = 0;
+ 	int error = 0;
+@@ -7735,8 +7725,6 @@
+ 	DHD_ERROR(("ramstart: 0x%x, rodata_start: 0x%x, rodata_end:0x%x\n",
+ 		ramstart, rodata_start, rodata_end));
+ 
+-	fs = get_fs();
+-	set_fs(KERNEL_DS);
+ 
+ 	filep = dhd_filp_open(str_file, O_RDONLY, 0);
+ 	if (IS_ERR(filep) || (filep == NULL)) {
+@@ -7795,7 +7783,6 @@
+ 	}
+ 
+ 	dhd_filp_close(filep, NULL);
+-	set_fs(fs);
+ 
+ 	return BCME_OK;
+ 
+@@ -7807,8 +7794,6 @@
+ fail1:
+ 	if (!IS_ERR(filep))
+ 		dhd_filp_close(filep, NULL);
+-
+-	set_fs(fs);
+ 
+ 	if (strstr(str_file, ram_file_str) != NULL) {
+ 		temp->raw_sstr = NULL;
+@@ -12498,7 +12483,7 @@
+ 	 * XXX Linux 2.6.25 does not like a blank MAC address, so use a
+ 	 * dummy address until the interface is brought up.
+ 	 */
+-	memcpy(net->dev_addr, temp_addr, ETHER_ADDR_LEN);
++	eth_hw_addr_set(net, temp_addr);
+ 
+ 	if (ifidx == 0)
+ 		DHD_CONS_ONLY(("%s\n", dhd_version));
+@@ -13996,7 +13981,7 @@
+ 		if (in_interrupt()) {
+ 			netif_rx(skb);
+ 		} else {
+-			netif_rx_ni(skb);
++			netif_rx(skb);
+ 		}
+ 	} else {
+ 		/* Could not allocate a sk_buf */
+@@ -16109,12 +16094,11 @@
+ {
+ 	int ret = 0;
+ 	struct file *fp = NULL;
+-	mm_segment_t old_fs;
++
+ 	loff_t pos = 0;
+ 
+ 	/* change to KERNEL_DS address limit */
+-	old_fs = get_fs();
+-	set_fs(KERNEL_DS);
++
+ 
+ 	/* open file to write */
+ 	fp = dhd_filp_open(file_name, flags, 0664);
+@@ -16144,7 +16128,6 @@
+ 		dhd_filp_close(fp, current->files);
+ 
+ 	/* restore previous address limit */
+-	set_fs(old_fs);
+ 
+ 	return ret;
+ }
+@@ -19062,12 +19045,11 @@
+ dhd_write_file(const char *filepath, char *buf, int buf_len)
+ {
+ 	struct file *fp = NULL;
+-	mm_segment_t old_fs;
++
+ 	int ret = 0;
+ 
+ 	/* change to KERNEL_DS address limit */
+-	old_fs = get_fs();
+-	set_fs(KERNEL_DS);
++
+ 
+ 	/* File is always created. */
+ 	fp = dhd_filp_open(filepath, O_RDWR | O_CREAT, 0664);
+@@ -19090,7 +19072,6 @@
+ 	}
+ 
+ 	/* restore previous address limit */
+-	set_fs(old_fs);
+ 
+ 	return ret;
+ }
+@@ -19099,16 +19080,15 @@
+ dhd_read_file(const char *filepath, char *buf, int buf_len)
+ {
+ 	struct file *fp = NULL;
+-	mm_segment_t old_fs;
++
+ 	int ret;
+ 
+ 	/* change to KERNEL_DS address limit */
+-	old_fs = get_fs();
+-	set_fs(KERNEL_DS);
++
+ 
+ 	fp = dhd_filp_open(filepath, O_RDONLY, 0);
+ 	if (IS_ERR(fp) || (fp == NULL)) {
+-		set_fs(old_fs);
++
+ 		DHD_ERROR(("%s: File %s doesn't exist\n", __FUNCTION__, filepath));
+ 		return BCME_ERROR;
+ 	}
+@@ -19117,7 +19097,6 @@
+ 	dhd_filp_close(fp, NULL);
+ 
+ 	/* restore previous address limit */
+-	set_fs(old_fs);
+ 
+ 	/* Return the number of bytes read */
+ 	if (ret > 0) {
+--- a/dhd_linux_exportfs.c
++++ b/dhd_linux_exportfs.c
+@@ -65,7 +65,7 @@
+ 	int ret = BCME_ERROR;
+ 	if (inode) {
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 10, 0))
+-		ret = single_open(file, 0, PDE_DATA(inode));
++		ret = single_open(file, 0, pde_data(inode));
+ #else
+ 		/* This feature is not supported for lower kernel versions */
+ 		ret = single_open(file, 0, NULL);
+@@ -2015,8 +2015,8 @@
+ __ATTR(dump_stateinfo, 0660, dhd_debug_dump_stateinfo, NULL);
+ 
+ #ifdef WL_CFG80211
+-#define _S(x) #x
+-#define S(x) _S(x)
++#define WL_STRINGIFY(x) #x
++#define S(x) WL_STRINGIFY(x)
+ #define SUBLOGLEVEL 20
+ #define SUBLOGLEVELZ ((SUBLOGLEVEL) + (1))
+ static const struct {
+@@ -2368,9 +2368,18 @@
+ 	.store = dhd_store,
+ };
+ 
++static const struct attribute_group dhd_ktype_group = {
++	.attrs = default_file_attrs,
++};
++
++static const struct attribute_group *dhd_ktype_groups[] = {
++	&dhd_ktype_group,
++	NULL,
++};
++
+ static struct kobj_type dhd_ktype = {
+ 	.sysfs_ops = &dhd_sysfs_ops,
+-	.default_attrs = default_file_attrs,
++	.default_groups = dhd_ktype_groups,
+ };
+ 
+ /*
+@@ -2827,9 +2836,18 @@
+ 	.store = dhd_lb_store,
+ };
+ 
++static const struct attribute_group dhd_lb_ktype_group = {
++	.attrs = debug_lb_attrs,
++};
++
++static const struct attribute_group *dhd_lb_ktype_groups[] = {
++	&dhd_lb_ktype_group,
++	NULL,
++};
++
+ static struct kobj_type dhd_lb_ktype = {
+ 	.sysfs_ops = &dhd_sysfs_lb_ops,
+-	.default_attrs = debug_lb_attrs,
++	.default_groups = dhd_lb_ktype_groups,
+ };
+ #endif /* DHD_LB */
+ 
+--- a/dhd_linux_platdev.c
++++ b/dhd_linux_platdev.c
+@@ -114,7 +114,7 @@
+ #if defined(CONFIG_X86)
+ #define PCIE_RC_VENDOR_ID 0x8086
+ #define PCIE_RC_DEVICE_ID 0x9c1a
+-#elif defined(CONFIG_ARCH_TEGRA)
++#elif defined(CONFIG_ARCH_TEGRA) && !defined(CONFIG_SOC_S5E9925)
+ #define PCIE_RC_VENDOR_ID 0x14e4
+ #define PCIE_RC_DEVICE_ID 0x4347
+ #else /* CONFIG_ARCH_TEGRA */
+--- a/dhd_linux_rx.c
++++ b/dhd_linux_rx.c
+@@ -28,6 +28,7 @@
+ #include <linuxver.h>
+ #include <osl.h>
+ #ifdef SHOW_LOGTRACE
++#include <net/ndisc.h>
+ #include <linux/syscalls.h>
+ #include <event_log.h>
+ #endif /* SHOW_LOGTRACE */
+@@ -222,7 +223,7 @@
+ 	dhdp->skbbuf[sent_idx] = NULL;
+ 	dhdp->sent_idx = (sent_idx + 1) & (MAXSKBPEND - 1);
+ 
+-	DHD_TRACE(("dhd_rxf_dequeue: netif_rx_ni(%p), sent idx %d\n",
++	DHD_TRACE(("dhd_rxf_dequeue: netif_rx(%p), sent idx %d\n",
+ 		skb, sent_idx));
+ 
+ 	dhd_os_rxfunlock(dhdp);
+@@ -336,7 +337,7 @@
+ 				if (qdisc != NULL && (qdisc->flags & TCQ_F_INGRESS)) {
+ #ifdef CONFIG_NET_CLS_ACT
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 15, 0))
+-					if (ifp->net->miniq_ingress != NULL)
++					if (rcu_access_pointer(ifp->net->tcx_ingress))
+ #elif (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 2, 0))
+ 					if (ifp->net->ingress_cl_list != NULL)
+ #endif /* LINUX_VERSION >= 4.2.0 */
+@@ -944,7 +945,7 @@
+ 				/* If the receive is not processed inside an ISR,
+ 				 * the softirqd must be woken explicitly to service
+ 				 * the NET_RX_SOFTIRQ.	In 2.6 kernels, this is handled
+-				 * by netif_rx_ni(), but in earlier kernels, we need
++				 * by netif_rx(), but in earlier kernels, we need
+ 				 * to do it manually.
+ 				 */
+ 				bcm_object_trace_opr(skb, BCM_OBJDBG_REMOVE,
+@@ -965,7 +966,7 @@
+ 				netif_receive_skb(skb);
+ #endif /* ENABLE_DHD_GRO */
+ #else /* !defined(DHD_LB_RXP) */
+-				netif_rx_ni(skb);
++				netif_rx(skb);
+ #endif /* !defined(DHD_LB_RXP) */
+ 			}
+ 		}
+@@ -1026,7 +1027,7 @@
+ 				PKTSETNEXT(pub->osh, skb, NULL);
+ 				bcm_object_trace_opr(skb, BCM_OBJDBG_REMOVE,
+ 					__FUNCTION__, __LINE__);
+-				netif_rx_ni(skb);
++				netif_rx(skb);
+ 				skb = skbnext;
+ 			}
+ #if defined(WAIT_DEQUEUE)
+@@ -1041,7 +1042,7 @@
+ 			break;
+ 		}
+ 	}
+-	complete_and_exit(&tsk->completed, 0);
++	kthread_complete_and_exit(&tsk->completed, 0);
+ }
+ 
+ void
+@@ -1158,13 +1159,13 @@
+ 		/* If the receive is not processed inside an ISR,
+ 		 * the softirqd must be woken explicitly to service
+ 		 * the NET_RX_SOFTIRQ.	In 2.6 kernels, this is handled
+-		 * by netif_rx_ni(), but in earlier kernels, we need
++		 * by netif_rx(), but in earlier kernels, we need
+ 		 * to do it manually.
+ 		 */
+ 		bcm_object_trace_opr(dhd->monitor_skb, BCM_OBJDBG_REMOVE,
+ 			__FUNCTION__, __LINE__);
+ 
+-		netif_rx_ni(dhd->monitor_skb);
++		netif_rx(dhd->monitor_skb);
+ 	}
+ 
+ 	dhd->monitor_skb = NULL;
+@@ -1401,7 +1402,7 @@
+ 	}
+ exit:
+ 	DHD_TRACE(("%s: EXITED...\n", __FUNCTION__));
+-	complete_and_exit(&tsk->completed, 0);
++	kthread_complete_and_exit(&tsk->completed, 0);
+ }
+ 
+ void
+--- a/dhd_log_dump.c
++++ b/dhd_log_dump.c
+@@ -1243,7 +1243,7 @@
+ {
+ 	int ret = 0, i = 0;
+ 	struct file *fp = NULL;
+-	mm_segment_t old_fs;
++
+ 	loff_t pos = 0;
+ 	char dump_path[128];
+ 	uint32 file_mode;
+@@ -1270,8 +1270,7 @@
+ 		goto exit1;
+ 	}
+ 	/* change to KERNEL_DS address limit */
+-	old_fs = get_fs();
+-	set_fs(KERNEL_DS);
++
+ 
+ 	dhd_get_debug_dump_file_name(NULL, dhdp, dump_path, sizeof(dump_path));
+ 
+@@ -1482,7 +1481,7 @@
+ 		DHD_ERROR(("%s: Finished writing log dump to file - '%s' \n",
+ 				__FUNCTION__, dump_path));
+ 	}
+-	set_fs(old_fs);
++
+ exit1:
+ 	if (type) {
+ 		MFREE(dhdp->osh, type, sizeof(*type));
+--- a/dhd_msgbuf.c
++++ b/dhd_msgbuf.c
+@@ -1782,7 +1782,7 @@
+ typedef struct dhd_pktid_log {
+ 	uint32 items;		/* number of total items */
+ 	uint32 index;		/* index of pktid_log_item */
+-	dhd_pktid_log_item_t map[0];	/* metadata storage */
++	dhd_pktid_log_item_t map[];	/* metadata storage */
+ } dhd_pktid_log_t;
+ 
+ typedef void * dhd_pktid_log_handle_t; /* opaque handle to pktid log */
+@@ -2192,7 +2192,7 @@
+ 	struct bcm_mwbmap *pktid_audit; /* multi word bitmap based audit */
+ #endif /* DHD_PKTID_AUDIT_ENABLED */
+ 	dhd_pktid_key_t	*keys; /* map_items +1 unique pkt ids */
+-	dhd_pktid_item_t lockers[0];           /* metadata storage */
++	dhd_pktid_item_t lockers[];           /* metadata storage */
+ } dhd_pktid_map_t;
+ 
+ /*
+--- a/dhd_pcie.h
++++ b/dhd_pcie.h
+@@ -750,7 +750,7 @@
+ #define DHD_PCIE_DMA_MASK_FOR_GS101 36
+ #endif /* DHD_SET_PCIE_DMA_MASK_FOR_GS101 */
+ 
+-#ifdef CONFIG_ARCH_TEGRA
++#if defined(CONFIG_ARCH_TEGRA) && !defined(CONFIG_SOC_S5E9925)
+ extern int tegra_pcie_pm_suspend(void);
+ extern int tegra_pcie_pm_resume(void);
+ #endif /* CONFIG_ARCH_TEGRA */
+--- a/dhd_pcie_linux.c
++++ b/dhd_pcie_linux.c
+@@ -2508,7 +2508,7 @@
+ 		bus->dev, NULL, 0);
+ #endif /* SUPPORT_LINKDOWN_RECOVERY */
+ #endif /* CONFIG_ARCH_MSM */
+-#ifdef CONFIG_ARCH_TEGRA
++#if defined(CONFIG_ARCH_TEGRA) && !defined(CONFIG_SOC_S5E9925)
+ 	ret = tegra_pcie_pm_resume();
+ #endif /* CONFIG_ARCH_TEGRA */
+ 
+@@ -2558,7 +2558,7 @@
+ 		bus->dev, NULL, 0);
+ #endif /* SUPPORT_LINKDOWN_RECOVERY */
+ #endif /* CONFIG_ARCH_MSM */
+-#ifdef CONFIG_ARCH_TEGRA
++#if defined(CONFIG_ARCH_TEGRA) && !defined(CONFIG_SOC_S5E9925)
+ 	ret = tegra_pcie_pm_suspend();
+ #endif /* CONFIG_ARCH_TEGRA */
+ 	if (ret) {
+--- a/dhd_pktlog.c
++++ b/dhd_pktlog.c
+@@ -1551,13 +1551,13 @@
+ {
+ 	struct file *w_pcap_fp = NULL;
+ 	uint32 file_mode;
+-	mm_segment_t old_fs;
++
+ 	char pktlogdump_path[128];
+ 	int ret = BCME_OK;
+ 
+ 	dhd_pktlog_get_filename(dhdp, pktlogdump_path, 128);
+-	old_fs = get_fs();
+-	set_fs(KERNEL_DS);
++
++
+ 	file_mode = O_CREAT | O_WRONLY;
+ 
+ 	w_pcap_fp = dhd_filp_open(pktlogdump_path, file_mode, 0664);
+@@ -1584,8 +1584,6 @@
+ 	if (!IS_ERR(w_pcap_fp)) {
+ 		dhd_filp_close(w_pcap_fp, NULL);
+ 	}
+-
+-	set_fs(old_fs);
+ 
+ #ifdef DHD_DUMP_MNGR
+ 	if (ret >= 0) {
+--- a/fwpkg_utils.c
++++ b/fwpkg_utils.c
+@@ -23,7 +23,11 @@
+ 
+ #ifndef BCMDRIVER
+ #include <stdio.h>
++#ifdef __KERNEL__
++#include <linux/stdarg.h>
++#else
+ #include <stdarg.h>
++#endif
+ #include <stdlib.h>
+ #include <string.h>
+ #include <ctype.h>
+--- a/include/bcmbloom.h
++++ b/include/bcmbloom.h
+@@ -28,7 +28,11 @@
+ #ifdef BCMDRIVER
+ #include <osl.h>
+ #else
++#ifdef __KERNEL__
++#include <linux/stddef.h>  /* For size_t */
++#else
+ #include <stddef.h>  /* For size_t */
++#endif
+ #endif
+ 
+ struct bcm_bloom_filter;
+--- a/include/bcmiov.h
++++ b/include/bcmiov.h
+@@ -33,7 +33,11 @@
+ #ifdef BCMDRIVER
+ #include <osl.h>
+ #else
++#ifdef __KERNEL__
++#include <linux/stddef.h>  /* For size_t */
++#else
+ #include <stddef.h>  /* For size_t */
++#endif
+ #endif /* BCMDRIVER */
+ 
+ /* Forward declarations */
+--- a/include/linux_osl.h
++++ b/include/linux_osl.h
+@@ -521,6 +521,8 @@
+ #endif /* _linuxver_h_ */
+ typedef struct osl_timer {
+ 	timer_list_compat_t *timer;
++	void (*callback)(void *);
++	void *arg;
+ 	bool   set;
+ } osl_timer_t;
+ 
+--- a/include/linuxver.h
++++ b/include/linuxver.h
+@@ -42,6 +42,7 @@
+ 
+ #include <typedefs.h>
+ #include <linux/version.h>
++#include <linux/sched/clock.h>
+ #if (LINUX_VERSION_CODE < KERNEL_VERSION(2, 6, 0))
+ #include <linux/config.h>
+ #else
+--- a/linux_osl.c
++++ b/linux_osl.c
+@@ -32,6 +32,8 @@
+ #include <asm/cacheflush.h>
+ #endif /* __ARM_ARCH_7A__ && !DHD_USE_COHERENT_MEM_FOR_RING */
+ 
++#include <linux/dma-mapping.h>
++#include <linux/sched/clock.h>
+ #include <linux/random.h>
+ 
+ #include <osl.h>
+@@ -767,9 +769,9 @@
+ #else
+ #ifdef BCMDMA64OSL
+ 	PHYSADDRTOULONG(pa, paddr);
+-	pci_free_consistent(osh->pdev, size, va, paddr);
++	dma_free_coherent(&((struct pci_dev *)osh->pdev)->dev, size, va, paddr);
+ #else
+-	pci_free_consistent(osh->pdev, size, va, (dma_addr_t)pa);
++	dma_free_coherent(&((struct pci_dev *)osh->pdev)->dev, size, va, (dma_addr_t)pa);
+ #endif /* BCMDMA64OSL */
+ #endif /* __ARM_ARCH_7A__ && !DHD_USE_COHERENT_MEM_FOR_RING */
+ }
+@@ -800,9 +802,9 @@
+ 
+ 	ASSERT((osh && (osh->magic == OS_HANDLE_MAGIC)));
+ 
+-	map_addr = pci_map_single(osh->pdev, va, size, direction);
+-
+-	ret = pci_dma_mapping_error(osh->pdev, map_addr);
++	map_addr = dma_map_single(&((struct pci_dev *)osh->pdev)->dev, va, size, direction);
++
++	ret = dma_mapping_error(&((struct pci_dev *)osh->pdev)->dev, map_addr);
+ 
+ 	if (ret) {
+ 		OSL_PRINT(("%s: Failed to map memory\n", __FUNCTION__));
+@@ -839,9 +841,9 @@
+ 
+ #ifdef BCMDMA64OSL
+ 	PHYSADDRTOULONG(pa, paddr);
+-	pci_unmap_single(osh->pdev, paddr, size, direction);
++	dma_unmap_single(&((struct pci_dev *)osh->pdev)->dev, paddr, size, direction);
+ #else /* BCMDMA64OSL */
+-	pci_unmap_single(osh->pdev, (uint32)pa, size, direction);
++	dma_unmap_single(&((struct pci_dev *)osh->pdev)->dev, (uint32)pa, size, direction);
+ #endif /* BCMDMA64OSL */
+ 
+ 	DMA_UNLOCK(osh);
+@@ -1068,6 +1070,13 @@
+ /* timer apis */
+ /* Note: All timer api's are thread unsafe and should be protected with locks by caller */
+ 
++static void osl_timer_callback(unsigned long arg)
++{
++	osl_timer_t *timer = (osl_timer_t *)arg;
++
++	timer->callback(timer->arg);
++}
++
+ osl_timer_t *
+ osl_timer_init(osl_t *osh, const char *name, void (*fn)(void *arg), void *arg)
+ {
+@@ -1087,7 +1096,9 @@
+ 
+ 	t->set = TRUE;
+ 
+-	init_timer_compat(t->timer, (linux_timer_fn)fn, arg);
++	t->callback = fn;
++	t->arg = arg;
++	init_timer_compat(t->timer, osl_timer_callback, t);
+ 
+ 	return (t);
+ }
+--- a/wb_regon_coordinator.c
++++ b/wb_regon_coordinator.c
+@@ -320,7 +320,7 @@
+ 		goto err_register;
+ 	}
+ 
+-	wbrc_data->wbrc_bt_dev_class = class_create(THIS_MODULE, CLASS_NAME);
++	wbrc_data->wbrc_bt_dev_class = class_create(CLASS_NAME);
+ 	err = PTR_ERR(wbrc_data->wbrc_bt_dev_class);
+ 	if (IS_ERR(wbrc_data->wbrc_bt_dev_class)) {
+ 		pr_alert("Failed to register device class\n");
+--- a/wl_android.c
++++ b/wl_android.c
+@@ -474,8 +474,8 @@
+ #define BUFSZ 8
+ #define BUFSZN	BUFSZ + 1
+ 
+-#define _S(x) #x
+-#define S(x) _S(x)
++#define WL_STRINGIFY(x) #x
++#define S(x) WL_STRINGIFY(x)
+ 
+ #define  MAXBANDS    2  /**< Maximum #of bands */
+ #define BAND_2G_INDEX      1
+@@ -14450,7 +14450,7 @@
+ 		wdev = new_ndev->ieee80211_ptr;
+ 		ASSERT(wdev);
+ 		wdev->iftype = iface_type;
+-		(void)memcpy_s(new_ndev->dev_addr, ETH_ALEN, addr, ETH_ALEN);
++		eth_hw_addr_set(new_ndev, addr);
+ 	}
+ 
+ 	cfg->static_ndev_state = NDEV_STATE_FW_IF_CREATED;
+--- a/wl_cfg80211.c
++++ b/wl_cfg80211.c
+@@ -23,6 +23,7 @@
+ /* */
+ #include <typedefs.h>
+ #include <linuxver.h>
++#include <linux/sched/clock.h>
+ #include <linux/kernel.h>
+ 
+ #include <bcmutils.h>
+@@ -533,18 +534,18 @@
+ #endif /* WL_CFG80211_P2P_DEV_IF */
+ static s32 wl_cfg80211_config_default_key(struct wiphy *wiphy,
+ 	struct net_device *dev,
+-	u8 key_idx, bool unicast, bool multicast);
++	int link_id, u8 key_idx, bool unicast, bool multicast);
+ static s32 wl_cfg80211_add_key(struct wiphy *wiphy, struct net_device *dev,
+-	u8 key_idx, bool pairwise, const u8 *mac_addr,
++	int link_id, u8 key_idx, bool pairwise, const u8 *mac_addr,
+ 	struct key_params *params);
+ static s32 wl_cfg80211_del_key(struct wiphy *wiphy, struct net_device *dev,
+-	u8 key_idx, bool pairwise, const u8 *mac_addr);
++	int link_id, u8 key_idx, bool pairwise, const u8 *mac_addr);
+ static s32 wl_cfg80211_get_key(struct wiphy *wiphy, struct net_device *dev,
+-	u8 key_idx, bool pairwise, const u8 *mac_addr,
++	int link_id, u8 key_idx, bool pairwise, const u8 *mac_addr,
+ 	void *cookie, void (*callback) (void *cookie,
+ 	struct key_params *params));
+ static s32 wl_cfg80211_config_default_mgmt_key(struct wiphy *wiphy,
+-	struct net_device *dev,	u8 key_idx);
++	struct net_device *dev,	int link_id, u8 key_idx);
+ #if defined(WL_SUPPORT_BACKPORTED_KPATCHES) || (LINUX_VERSION_CODE >= KERNEL_VERSION(3, \
+ 	2, 0))
+ static s32 wl_cfg80211_mgmt_tx_cancel_wait(struct wiphy *wiphy,
+@@ -1161,8 +1162,8 @@
+ 			.phy_cap_info[6] =
+ 			IEEE80211_HE_PHY_CAP6_CODEBOOK_SIZE_42_SU |
+ 			IEEE80211_HE_PHY_CAP6_CODEBOOK_SIZE_75_MU |
+-			IEEE80211_HE_PHY_CAP6_TRIG_SU_BEAMFORMER_FB |
+-			IEEE80211_HE_PHY_CAP6_TRIG_MU_BEAMFORMER_FB |
++			IEEE80211_HE_PHY_CAP6_TRIG_SU_BEAMFORMING_FB |
++			IEEE80211_HE_PHY_CAP6_TRIG_MU_BEAMFORMING_PARTIAL_BW_FB |
+ 			IEEE80211_HE_PHY_CAP6_TRIG_CQI_FB |
+ 			IEEE80211_HE_PHY_CAP6_PPE_THRESHOLD_PRESENT,
+ 			.phy_cap_info[7] =
+@@ -1360,8 +1361,8 @@
+ #define BUFSZ 8
+ #define BUFSZN	BUFSZ + 1
+ 
+-#define _S(x) #x
+-#define S(x) _S(x)
++#define WL_STRINGIFY(x) #x
++#define S(x) WL_STRINGIFY(x)
+ 
+ #define SOFT_AP_IF_NAME         "swlan0"
+ 
+@@ -2556,7 +2557,7 @@
+ struct wireless_dev *
+ wl_cfg80211_add_if(struct bcm_cfg80211 *cfg,
+ 	struct net_device *primary_ndev,
+-	wl_iftype_t wl_iftype, const char *name, u8 *mac)
++	wl_iftype_t wl_iftype, const char *name, const u8 *mac)
+ {
+ 	u8 mac_addr[ETH_ALEN];
+ 	s32 err = -ENODEV;
+@@ -2668,6 +2669,7 @@
+ 			 * handling when firmware doesn't support p2p
+ 			 */
+ 			/* falls through */
++			fallthrough;
+ 		default:
+ 			WL_ERR(("Unsupported interface type\n"));
+ 			err = -ENOTSUPP;
+@@ -3769,7 +3771,7 @@
+ 		new_ndev->ieee80211_ptr = wdev;
+ 		SET_NETDEV_DEV(new_ndev, wiphy_dev(wdev->wiphy));
+ 
+-		memcpy(new_ndev->dev_addr, addr, ETH_ALEN);
++		eth_hw_addr_set(new_ndev, addr);
+ 		if (wl_cfg80211_register_if(cfg, event->ifidx, new_ndev, rtnl_lock_reqd)
+ 			!= BCME_OK) {
+ 			WL_ERR(("IFACE register failed \n"));
+@@ -6688,7 +6690,7 @@
+ 			WL_TRACE_HW4(("Aborting the scan! \n"));
+ 			wl_cfgscan_cancel_scan(cfg);
+ 		}
+-		if (conn_in_progress || connected || wdev->ssid_len) {
++		if (conn_in_progress || connected || wdev->u.client.ssid_len) {
+ 				scbval.val = reason_code;
+ 				memcpy(&scbval.ea, curbssid, ETHER_ADDR_LEN);
+ 				scbval.val = htod32(scbval.val);
+@@ -6744,7 +6746,7 @@
+ 		 * and issue disconnect indication if required.
+ 		 */
+ 
+-		if (wdev->current_bss || wdev->ssid_len) {
++		if (wdev->links[0].client.current_bss || wdev->u.client.ssid_len) {
+ 			WL_INFORM_MEM(("report disconnect event\n"));
+ 			CFG80211_DISCONNECTED(dev, 0, NULL, 0, false, GFP_KERNEL);
+ 		}
+@@ -6851,7 +6853,7 @@
+ 
+ static s32
+ wl_cfg80211_config_default_key(struct wiphy *wiphy, struct net_device *dev,
+-	u8 key_idx, bool unicast, bool multicast)
++	int link_id, u8 key_idx, bool unicast, bool multicast)
+ {
+ 	struct bcm_cfg80211 *cfg = wiphy_priv(wiphy);
+ 	u32 index;
+@@ -7073,7 +7075,7 @@
+ 
+ static s32
+ wl_cfg80211_add_key(struct wiphy *wiphy, struct net_device *dev,
+-	u8 key_idx, bool pairwise, const u8 *mac_addr,
++	int link_id, u8 key_idx, bool pairwise, const u8 *mac_addr,
+ 	struct key_params *params)
+ {
+ 	struct wl_wsec_key key = {0};
+@@ -7279,7 +7281,7 @@
+ 
+ static s32
+ wl_cfg80211_del_key(struct wiphy *wiphy, struct net_device *dev,
+-	u8 key_idx, bool pairwise, const u8 *mac_addr)
++	int link_id, u8 key_idx, bool pairwise, const u8 *mac_addr)
+ {
+ 	struct wl_wsec_key key = {0};
+ 	struct bcm_cfg80211 *cfg = wiphy_priv(wiphy);
+@@ -7338,7 +7340,7 @@
+ /* NOTE : this function cannot work as is and is never called */
+ static s32
+ wl_cfg80211_get_key(struct wiphy *wiphy, struct net_device *dev,
+-	u8 key_idx, bool pairwise, const u8 *mac_addr, void *cookie,
++	int link_id, u8 key_idx, bool pairwise, const u8 *mac_addr, void *cookie,
+ 	void (*callback) (void *cookie, struct key_params * params))
+ {
+ 	struct key_params params;
+@@ -7412,7 +7414,7 @@
+ 
+ static s32
+ wl_cfg80211_config_default_mgmt_key(struct wiphy *wiphy,
+-	struct net_device *dev, u8 key_idx)
++	struct net_device *dev, int link_id, u8 key_idx)
+ {
+ #ifdef MFP
+ 	/* Firmware seems to use hard coded index for Group Mgmt Key.
+@@ -7989,6 +7991,7 @@
+ 			}
+ 			/* go through to get another information */
+ 			/* falls through */
++			fallthrough;
+ 		case WL_IF_TYPE_P2P_GC:
+ 		case WL_IF_TYPE_P2P_DISC:
+ 			if ((err = wl_cfg80211_get_rssi(dev, cfg, &rssi)) != BCME_OK) {
+@@ -8019,6 +8022,7 @@
+ #endif /* SUPPORT_RSSI_SUM_REPORT && (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 11, 0)) */
+ 			/* go through to get another information */
+ 			/* falls through */
++			fallthrough;
+ 		case WL_IF_TYPE_P2P_GO:
+ #ifdef WL_RATE_INFO
+ 			/* Get the current tx/rx rate */
+@@ -10689,6 +10693,27 @@
+ }
+ #endif /* WL_SUPPORT_ACS */
+ 
++static int wl_cfg80211_stop_ap_link(struct wiphy *wiphy, struct net_device *dev,
++				   unsigned int link_id)
++{
++	if (link_id)
++		return -EOPNOTSUPP;
++	return wl_cfg80211_stop_ap(wiphy, dev);
++}
++
++#ifdef WLTDLS
++static int wl_cfg80211_tdls_mgmt_link(struct wiphy *wiphy, struct net_device *dev,
++				    const u8 *peer, int link_id, u8 action_code,
++				    u8 dialog_token, u16 status_code, u32 peer_capability,
++				    bool initiator, const u8 *buf, size_t len)
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wl_cfg80211_tdls_mgmt(wiphy, dev, peer, action_code, dialog_token,
++				     status_code, peer_capability, initiator, buf, len);
++}
++#endif
++
+ static struct cfg80211_ops wl_cfg80211_ops = {
+ 	.add_virtual_intf = wl_cfg80211_add_virtual_iface,
+ 	.del_virtual_intf = wl_cfg80211_del_virtual_iface,
+@@ -10736,7 +10761,7 @@
+ #else
+ 	.change_beacon = wl_cfg80211_change_beacon,
+ 	.start_ap = wl_cfg80211_start_ap,
+-	.stop_ap = wl_cfg80211_stop_ap,
++	.stop_ap = wl_cfg80211_stop_ap_link,
+ #endif /* LINUX_VERSION < KERNEL_VERSION(3,4,0) && !WL_COMPAT_WIRELESS */
+ #ifdef WL_SCHED_SCAN
+ 	.sched_scan_start = wl_cfg80211_sched_scan_start,
+@@ -10749,7 +10774,7 @@
+ 	.mgmt_tx_cancel_wait = wl_cfg80211_mgmt_tx_cancel_wait,
+ #endif /* WL_SUPPORT_BACKPORTED_KPATCHES || KERNEL_VERSION >= (3,2,0) */
+ #if (LINUX_VERSION_CODE > KERNEL_VERSION(3, 2, 0)) || defined(WL_COMPAT_WIRELESS)
+-	.tdls_mgmt = wl_cfg80211_tdls_mgmt,
++	.tdls_mgmt = wl_cfg80211_tdls_mgmt_link,
+ 	.tdls_oper = wl_cfg80211_tdls_oper,
+ #endif /* LINUX_VERSION > VERSION(3, 2, 0) || WL_COMPAT_WIRELESS */
+ #ifdef WL_SUPPORT_ACS
+@@ -11056,8 +11081,7 @@
+ 
+ #if defined(WL_SELF_MANAGED_REGDOM) && (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 0, 0))
+ 	/* Use self managed regulatory domain */
+-	wiphy->regulatory_flags |= REGULATORY_WIPHY_SELF_MANAGED |
+-			REGULATORY_IGNORE_STALE_KICKOFF;
++	wiphy->regulatory_flags |= REGULATORY_WIPHY_SELF_MANAGED;
+ 	WL_DBG(("Self managed regdom\n"));
+ 	return;
+ #else /* WL_SELF_MANAGED_REGDOM && KERNEL >= 4.0 */
+@@ -11065,7 +11089,7 @@
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
+ 	wiphy->regulatory_flags |=
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 19, 0))
+-		REGULATORY_IGNORE_STALE_KICKOFF |
++
+ #endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(3, 19, 0) */
+ 		REGULATORY_CUSTOM_REG;
+ #else /* KERNEL VER >= 3.14 */
+@@ -11797,6 +11821,7 @@
+ 						BIGDATA_ASSOC_REJECT_NO_NETWWORKS;
+ 					break;
+ 				}
++				fallthrough;
+ 			default:
+ 				cfg->assoc_reject_status = BIGDATA_ASSOC_REJECT_MAX;
+ 				break;
+@@ -12164,7 +12189,7 @@
+ 					if (tlv_ie->id == DOT11_MNG_VS_ID) {
+ 						vndrie = (vndr_ie_t *) tlv_ie;
+ 
+-						if (vndrie->len < (VNDR_IE_MIN_LEN + 1)) {
++						if (vndrie->len < (VNDR_IE_MIN_LEN + 2)) {
+ 							WL_ERR(("wl_get_bss_info: invalid vndr ie."
+ 								"length is too small %d\n",
+ 								vndrie->len));
+@@ -12176,7 +12201,7 @@
+ 							(vndrie->data[0] == WiFiALL_OUI_TYPE))
+ 						{
+ 							WL_ERR(("Found Wi-FiAll OUI oui.\n"));
+-							ie_11u_rel_num = vndrie->data[1];
++							ie_11u_rel_num = *((const u8 *)vndrie + offsetof(vndr_ie_t, data) + 1);
+ 							ie_11u_rel_num = (ie_11u_rel_num & 0xf0)>>4;
+ 							ie_11u_rel_num += 1;
+ 
+@@ -13367,6 +13392,7 @@
+ 			wl_update_prof(cfg, as.ndev, NULL,
+ 				(const void *)&e->addr, WL_PROF_LATEST_BSSID);
+ 			/* Intentional fall through */
++			fallthrough;
+ 		case WLC_E_ASSOC:
+ 			wl_get_auth_assoc_status(cfg, as.ndev, e, data);
+ #ifdef AUTH_ASSOC_STATUS_EXT
+@@ -13387,6 +13413,7 @@
+ 		case WLC_E_DISASSOC_IND:
+ 			wl_cfg80211_handle_deauth_ind(cfg, &as);
+ 			/* intentional fall through */
++			fallthrough;
+ 		case WLC_E_DEAUTH:
+ 			as.link_action = wl_set_link_action(assoc_state, false);
+ 			break;
+@@ -13597,8 +13624,8 @@
+ 			ndev = cfgdev_to_wlc_ndev(cfgdev, cfg);
+ 			if (ndev) {
+ 				wdev = ndev->ieee80211_ptr;
+-				wdev->ssid_len = min(ssid->SSID_len, (uint32)DOT11_MAX_SSID_LEN);
+-				memcpy(wdev->ssid, ssid->SSID, wdev->ssid_len);
++				wdev->u.client.ssid_len = min(ssid->SSID_len, (uint32)DOT11_MAX_SSID_LEN);
++				memcpy(wdev->u.client.ssid, ssid->SSID, wdev->u.client.ssid_len);
+ 				WL_ERR(("SSID is %s\n", ssid->SSID));
+ 				wl_update_prof(cfg, ndev, NULL, ssid, WL_PROF_SSID);
+ 			} else {
+@@ -14454,8 +14481,8 @@
+ 	(LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)) || defined(WL_FILS_ROAM_OFFLD) || \
+ 	defined(CFG80211_ROAM_API_GE_4_12)
+ 	memset(&roam_info, 0, sizeof(struct cfg80211_roam_info));
+-	roam_info.channel = notify_channel;
+-	roam_info.bssid = curbssid;
++	roam_info.links[0].channel = notify_channel;
++	roam_info.links[0].bssid = curbssid;
+ 	roam_info.req_ie = conn_info->req_ie;
+ 	roam_info.req_ie_len = conn_info->req_ie_len;
+ 	roam_info.resp_ie = conn_info->resp_ie;
+@@ -14652,10 +14679,10 @@
+ 
+ 	resp_params = (struct cfg80211_connect_resp_params *)params;
+ 	resp_params->status = status;
+-	resp_params->bssid = curbssid;
+-	resp_params->bss = CFG80211_GET_BSS(wiphy, NULL, curbssid,
++	resp_params->links[0].bssid = curbssid;
++	resp_params->links[0].bss = CFG80211_GET_BSS(wiphy, NULL, curbssid,
+ 		ssid->SSID, ssid->SSID_len);
+-	if (!resp_params->bss) {
++	if (!resp_params->links[0].bss) {
+ 		WL_ERR(("null bss\n"));
+ 		return BCME_ERROR;
+ 	}
+@@ -14760,13 +14787,13 @@
+ 		if (wl_cfg80211_verify_bss(cfg, ndev, &bss) != true) {
+ 			/* If bss entry is not available in the cfg80211 bss cache
+ 				* the wireless stack will complain and won't populate
+-				* wdev->current_bss ptr
++				* wdev->links[0].client.current_bss ptr
+ 				*/
+ 			WL_ERR(("BSS entry not found. Indicate assoc event failure\n"));
+ 			completed = false;
+ 			sec->auth_assoc_res_status = WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 		}
+-		if (!ndev->ieee80211_ptr->ssid_len) {
++		if (!ndev->ieee80211_ptr->u.client.ssid_len) {
+ 			/* In certain cases, the delayed cfg80211 work from
+ 				* disconnect context will induce race conditions in
+ 				* which the ssid_len will be cleared, but dhd is in
+@@ -18417,7 +18444,7 @@
+ 			struct wiphy *wiphy = bcmcfg_to_wiphy(cfg);
+ 			struct wireless_dev *wdev = ndev->ieee80211_ptr;
+ 			struct cfg80211_bss *bss = CFG80211_GET_BSS(wiphy, NULL, latest_bssid,
+-				wdev->ssid, wdev->ssid_len);
++				wdev->u.client.ssid, wdev->u.client.ssid_len);
+ 
+ 			BCM_REFERENCE(bss);
+ 
+@@ -19516,7 +19543,7 @@
+ 				/* len should be bigger than OUI length +
+ 				 * one data length at least
+ 				 */
+-				if (vndrie->len < (VNDR_IE_MIN_LEN + 1)) {
++				if (vndrie->len < (VNDR_IE_MIN_LEN + 2)) {
+ 					WL_ERR(("wl_cfg80211_parse_vndr_ies:"
+ 						" invalid vndr ie. length is too small %d\n",
+ 						vndrie->len));
+@@ -21638,7 +21665,7 @@
+ 			WL_DBG(("Authorizing Port with BSSID from DHD profile " MACDBG" \n",
+ 				MAC2STRDBG(curbssid)));
+ 		}
+-		cfg80211_port_authorized(ndev, (const u8 *)curbssid, GFP_KERNEL);
++		cfg80211_port_authorized(ndev, (const u8 *)curbssid, NULL, 0, GFP_KERNEL);
+ #elif (LINUX_VERSION_CODE > KERNEL_VERSION(3, 14, 0)) || defined(WL_VENDOR_EXT_SUPPORT)
+ 		err = wl_cfgvendor_send_async_event(bcmcfg_to_wiphy(cfg), ndev,
+ 			BRCM_VENDOR_EVENT_PORT_AUTHORIZED, NULL, 0);
+--- a/wl_cfg80211.h
++++ b/wl_cfg80211.h
+@@ -3246,7 +3246,7 @@
+ int wl_get_rssi_per_ant(struct net_device *dev, char *ifname, char *peer_mac, void *param);
+ #endif /* SUPPORT_RSSI_SUM_REPORT */
+ struct wireless_dev * wl_cfg80211_add_if(struct bcm_cfg80211 *cfg, struct net_device *primary_ndev,
+-	wl_iftype_t wl_iftype, const char *name, u8 *mac);
++	wl_iftype_t wl_iftype, const char *name, const u8 *mac);
+ extern s32 wl_cfg80211_del_if(struct bcm_cfg80211 *cfg, struct net_device *primary_ndev,
+ 	struct wireless_dev *wdev, char *name);
+ s32 _wl_cfg80211_del_if(struct bcm_cfg80211 *cfg, struct net_device *primary_ndev,
+--- a/wl_cfg_btcoex.c
++++ b/wl_cfg_btcoex.c
+@@ -387,6 +387,7 @@
+ 					BT_DHCP_FLAG_FORCE_TIME));
+ 			}
+ 			/* Pass through */
++			fallthrough;
+ 		default:
+ 			if (btcx_inf->bt_state != BT_DHCP_FLAG_FORCE_TIMEOUT) {
+ 				WL_ERR(("Error BT DHCP status=%d!!!\n", btcx_inf->bt_state));
+--- a/wl_cfgdbg.c
++++ b/wl_cfgdbg.c
+@@ -25,6 +25,7 @@
+ #include <typedefs.h>
+ #include <linuxver.h>
+ #include <osl.h>
++#include <linux/sched/clock.h>
+ #include <linux/kernel.h>
+ #include <linux/vmalloc.h>
+ 
+--- a/wl_cfgnan.c
++++ b/wl_cfgnan.c
+@@ -9937,7 +9937,7 @@
+ 	ndev->netdev_ops = &wl_cfgnan_nmi_if_ops;
+ 
+ 	/* Register with a dummy MAC addr */
+-	eacopy(temp_addr, ndev->dev_addr);
++	eth_hw_addr_set(ndev, temp_addr);
+ 
+ 	ndev->ieee80211_ptr = wdev;
+ 	wdev->netdev = ndev;
+--- a/wl_cfgnan.h
++++ b/wl_cfgnan.h
+@@ -90,7 +90,9 @@
+ #define NAME_TO_STR(name) #name
+ #define NAN_ID_CTRL_SIZE ((NAN_MAXIMUM_ID_NUMBER/8) + 1)
+ 
++#ifndef tolower
+ #define tolower(c) bcm_tolower(c)
++#endif
+ 
+ #define NMR2STR(a) (a)[0], (a)[1], (a)[2], (a)[3], (a)[4], (a)[5], (a)[6], (a)[7]
+ #define NMRSTR "%02x:%02x:%02x:%02x:%02x:%02x:%02x:%02x"
+--- a/wl_cfgp2p.c
++++ b/wl_cfgp2p.c
+@@ -2524,7 +2524,7 @@
+ #endif
+ 
+ 	/* Register with a dummy MAC addr */
+-	memcpy(net->dev_addr, temp_addr, ETHER_ADDR_LEN);
++	eth_hw_addr_set(net, temp_addr);
+ 
+ #ifndef	WL_NEWCFG_PRIVCMD_SUPPORT
+ 	wdev->wiphy = cfg->wdev->wiphy;
+@@ -2735,8 +2735,7 @@
+ 
+ #if defined(WL_NEWCFG_PRIVCMD_SUPPORT)
+ 	if (cfg->p2p_net)
+-		memcpy(cfg->p2p_net->dev_addr, wl_to_p2p_bss_macaddr(cfg, P2PAPI_BSSCFG_DEVICE),
+-			ETHER_ADDR_LEN);
++		eth_hw_addr_set(cfg->p2p_net, wdev->address);
+ #endif /* WL_NEWCFG_PRIVCMD_SUPPORT */
+ 
+ 	/* store p2p wdev ptr for further reference. */
+--- a/wl_cfgscan.c
++++ b/wl_cfgscan.c
+@@ -24,6 +24,7 @@
+ #include <typedefs.h>
+ #include <linuxver.h>
+ #include <osl.h>
++#include <linux/sched/clock.h>
+ #include <linux/kernel.h>
+ 
+ #include <bcmutils.h>
+@@ -3881,23 +3882,24 @@
+ 	cfg = container_of(dw, struct bcm_cfg80211, sched_scan_stop_work);
+ 	GCC_DIAGNOSTIC_POP();
+ 
+-	/* Hold rtnl_lock -> scan_sync lock to be in sync with cfg80211_ops path */
+-	rtnl_lock();
++	/* Follow the cfg80211 operation lock order. */
++	wiphy = bcmcfg_to_wiphy(cfg);
++	wiphy_lock(wiphy);
+ 	mutex_lock(&cfg->scan_sync);
+ 	if (cfg->sched_scan_req) {
+-		wiphy = cfg->sched_scan_req->wiphy;
++		
+ 		/* Indicate sched scan stopped so that user space
+ 		 * can do a full scan incase found match is empty.
+ 		 */
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0))
+-		cfg80211_sched_scan_stopped_rtnl(wiphy, cfg->sched_scan_req->reqid);
++		cfg80211_sched_scan_stopped_locked(wiphy, cfg->sched_scan_req->reqid);
+ #else
+ 		cfg80211_sched_scan_stopped_rtnl(wiphy);
+ #endif /* KERNEL > 4.12.0 */
+ 		cfg->sched_scan_req = NULL;
+ 	}
+ 	mutex_unlock(&cfg->scan_sync);
+-	rtnl_unlock();
++	wiphy_unlock(wiphy);
+ }
+ #endif /* WL_SCHED_SCAN */
+ 
+--- a/wl_cfgvif.c
++++ b/wl_cfgvif.c
+@@ -480,6 +480,7 @@
+ 				*/
+ 			}
+ 			/* falls through */
++				fallthrough;
+ 			case WL_IF_POLICY_DEFAULT: {
+ 				 if (sec_wl_if_type == WL_IF_TYPE_AP) {
+ 					WL_INFORM_MEM(("AP is active, cant support new iface\n"));
+@@ -685,7 +686,7 @@
+ #endif /* WL_IFACE_MGMT */
+ 
+ s32
+-wl_release_vif_macaddr(struct bcm_cfg80211 *cfg, u8 *mac_addr, u16 wl_iftype)
++wl_release_vif_macaddr(struct bcm_cfg80211 *cfg, const u8 *mac_addr, u16 wl_iftype)
+ {
+ 	struct net_device *ndev =  bcmcfg_to_prmry_ndev(cfg);
+ 	u16 org_toggle_bytes;
+@@ -3549,7 +3550,7 @@
+  */
+ #if ((LINUX_VERSION_CODE >= KERNEL_VERSION(3, 6, 0)) && !defined(WL_COMPAT_WIRELESS))
+ 	if ((err = wl_cfg80211_set_channel(wiphy, dev,
+-		dev->ieee80211_ptr->preset_chandef.chan,
++		dev->ieee80211_ptr->u.ap.preset_chandef.chan,
+ 		NL80211_CHAN_HT20)) < 0) {
+ 		WL_ERR(("Set channel failed \n"));
+ 		goto fail;
+@@ -5212,7 +5213,7 @@
+ 	}
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION (3, 8, 0))
+ 	freq = chandef.chan ? chandef.chan->center_freq : chandef.center_freq1;
+-	cfg80211_ch_switch_notify(dev, &chandef);
++	cfg80211_ch_switch_notify(dev, &chandef, 0, 0);
+ #elif (LINUX_VERSION_CODE >= KERNEL_VERSION (3, 5, 0) && (LINUX_VERSION_CODE <= (3, 7, \
+ 	0)))
+ 	freq = chan_info.freq;
+--- a/wl_cfgvif.h
++++ b/wl_cfgvif.h
+@@ -131,7 +131,7 @@
+ #endif /* WL_IFACE_MGMT */
+ 
+ extern s32 wl_get_vif_macaddr(struct bcm_cfg80211 *cfg, u16 wl_iftype, u8 *mac_addr);
+-extern s32 wl_release_vif_macaddr(struct bcm_cfg80211 *cfg, u8 *mac_addr, u16 wl_iftype);
++extern s32 wl_release_vif_macaddr(struct bcm_cfg80211 *cfg, const u8 *mac_addr, u16 wl_iftype);
+ 
+ int wl_cfg80211_set_he_mode(struct net_device *dev, struct bcm_cfg80211 *cfg,
+ 		s32 bssidx, u32 interface_type, bool set);
+--- a/dhd_linux.c
++++ b/dhd_linux.c
+@@ -7086,10 +7086,22 @@
+ 	return BCME_OK;
+ }
+ 
++static int dhd_siocdevprivate(struct net_device *net, struct ifreq *ifr,
++			      void __user *data, int cmd)
++{
++	ifr->ifr_data = data;
++#ifdef DHD_PCIE_NATIVE_RUNTIMEPM
++	return dhd_ioctl_entry_wrapper(net, ifr, cmd);
++#else
++	return dhd_ioctl_entry(net, ifr, cmd);
++#endif
++}
++
+ static struct net_device_ops dhd_ops_pri = {
+ 	.ndo_open = dhd_pri_open,
+ 	.ndo_stop = dhd_pri_stop,
+ 	.ndo_get_stats = dhd_get_stats,
++	.ndo_siocdevprivate = dhd_siocdevprivate,
+ #ifdef DHD_PCIE_NATIVE_RUNTIMEPM
+ 	.ndo_do_ioctl = dhd_ioctl_entry_wrapper,
+ 	.ndo_start_xmit = dhd_start_xmit_wrapper,
+@@ -7114,6 +7126,7 @@
+ 	.ndo_stop = dhd_static_if_stop,
+ #endif
+ 	.ndo_get_stats = dhd_get_stats,
++	.ndo_siocdevprivate = dhd_siocdevprivate,
+ #ifdef DHD_PCIE_NATIVE_RUNTIMEPM
+ 	.ndo_do_ioctl = dhd_ioctl_entry_wrapper,
+ 	.ndo_start_xmit = dhd_start_xmit_wrapper,
+--- a/dhd_pcie.c
++++ b/dhd_pcie.c
+@@ -3145,7 +3145,11 @@
+ 			__FUNCTION__));
+ 		/* Proceed if SUPPORT_MULTIPLE_CHIPS is enabled */
+ #ifndef SUPPORT_MULTIPLE_CHIPS
+-		return BCME_BADARG;
++		/* Stock b0s EUR has a board-specific default NVRAM in vendor firmware. */
++		if (dhd_get_chipid(bus) != BCM4389_CHIP_ID ||
++		    strcmp(bus->fw_path, "bcmdhd_sta.bin") ||
++		    strcmp(bus->nv_path, "nvram.txt"))
++			return BCME_BADARG;
+ #endif /* !SUPPORT_MULTIPLE_CHIPS */
+ 	}
+ #endif /* SUPPORT_MULTIPLE_REVISION */
+--- a/linux_osl.c
++++ b/linux_osl.c
+@@ -177,7 +177,7 @@
+ typedef struct dhd_map_record {
+ 	uint32 items;		/* number of total items */
+ 	uint32 idx;		/* current index of metadata */
+-	dhd_map_item_t map[0];	/* metadata storage */
++	dhd_map_item_t map[];	/* metadata storage */
+ } dhd_map_log_t;
+ 
+ void
+--- a/dhd_custom_sec.c
++++ b/dhd_custom_sec.c
+@@ -736,89 +736,38 @@
+ 	return ret;
+ }
+ 
+-uint32 sec_save_wlinfo(char *firm_ver, char *dhd_ver, char *nvram_p, char *clm_ver)
++uint32 sec_save_wlinfo(char *firm_ver, char *dhd_ver, const char *nvram_p,
++		size_t nvram_len, char *clm_ver)
+ {
+ #ifndef DHD_EXPORT_CNTL_FILE
+ 	struct file *fp = NULL;
+ 	char *filepath = WIFIVERINFO;
+ #endif /* DHD_EXPORT_CNTL_FILE */
+-	int min_len, str_len = 0;
++	size_t used = 0;
+ 	int ret = 0;
+-	char* nvram_buf;
+-	char temp_buf[256];
+-
+-	DHD_TRACE(("[WIFI_SEC] %s: Entered.\n", __FUNCTION__));
+-
+-	DHD_INFO(("[WIFI_SEC] firmware version   : %s\n", firm_ver));
+-	DHD_INFO(("[WIFI_SEC] dhd driver version : %s\n", dhd_ver));
+-	DHD_INFO(("[WIFI_SEC] clm version : %s\n", clm_ver));
+ 
+ 	memset(version_info, 0, sizeof(version_info));
+ 
+-	if (strlen(dhd_ver)) {
+-		min_len = min(strlen(dhd_ver), max_len(temp_buf, DHD_PREFIX));
+-		min_len += strlen(DHD_PREFIX) + 3;
+-		DHD_INFO(("[WIFI_SEC] DHD ver length : %d\n", min_len));
+-		snprintf(version_info+str_len, min_len, DHD_PREFIX " %s\n", dhd_ver);
+-		str_len = strlen(version_info);
+-
+-		DHD_INFO(("[WIFI_SEC] Driver version_info len : %d\n", str_len));
+-		DHD_INFO(("[WIFI_SEC] Driver version_info : %s\n", version_info));
+-	} else {
+-		DHD_ERROR(("[WIFI_SEC] Driver version is missing.\n"));
+-	}
+-
+-	if (strlen(firm_ver)) {
+-		min_len = min(strlen(firm_ver), max_len(temp_buf, FIRM_PREFIX));
+-		min_len += strlen(FIRM_PREFIX) + 3;
+-		DHD_INFO(("[WIFI_SEC] firmware ver length : %d\n", min_len));
+-		snprintf(version_info+str_len, min_len, FIRM_PREFIX " %s\n", firm_ver);
+-		str_len = strlen(version_info);
+-
+-		DHD_INFO(("[WIFI_SEC] Firmware version_info len : %d\n", str_len));
+-		DHD_INFO(("[WIFI_SEC] Firmware version_info : %s\n", version_info));
+-	} else {
+-		DHD_ERROR(("[WIFI_SEC] Firmware version is missing.\n"));
+-	}
+-
+-	if (nvram_p) {
+-		bzero(temp_buf, sizeof(temp_buf));
+-		(void)memcpy_s(temp_buf, sizeof(temp_buf), nvram_p, sizeof(temp_buf));
+-		DHD_INFO(("[WIFI_SEC] NVRAM version_info exits\n"));
+-
+-		if (strlen(temp_buf)) {
+-			nvram_buf = temp_buf;
+-			bcmstrtok(&nvram_buf, "\n", 0);
+-			DHD_INFO(("[WIFI_SEC] nvram tolkening : %s(%zu) \n",
+-				temp_buf, strlen(temp_buf)));
+-			snprintf(version_info+str_len, tstr_len(temp_buf, NV_PREFIX),
+-				NV_PREFIX " %s\n", temp_buf);
+-			str_len = strlen(version_info);
+-			DHD_INFO(("[WIFI_SEC] NVRAM version_info : %s\n", version_info));
+-			DHD_INFO(("[WIFI_SEC] NVRAM version_info len : %d, nvram len : %zu\n",
+-				str_len, strlen(temp_buf)));
+-		} else {
+-			DHD_ERROR(("[WIFI_SEC] NVRAM info is missing.\n"));
+-		}
+-	} else {
+-		DHD_ERROR(("[WIFI_SEC] Not exist nvram path\n"));
+-	}
+-
+-	if (strlen(clm_ver)) {
+-		min_len = min(strlen(clm_ver), max_len(temp_buf, CLM_PREFIX));
+-		min_len += strlen(CLM_PREFIX) + 3;
+-		DHD_INFO(("[WIFI_SEC] clm ver length : %d\n", min_len));
+-		snprintf(version_info+str_len, min_len, CLM_PREFIX " %s\n", clm_ver);
+-		str_len = strlen(version_info);
+-
+-		DHD_INFO(("[WIFI_SEC] CLM version_info len : %d\n", str_len));
+-		DHD_INFO(("[WIFI_SEC] CLM version_info : %s\n", version_info));
+-	} else {
+-		DHD_ERROR(("[WIFI_SEC] CLM version is missing.\n"));
+-	}
+-
+-	DHD_INFO(("[WIFI_SEC] version_info : %s, strlen : %zu\n",
+-		version_info, strlen(version_info)));
++	if (*dhd_ver)
++		used += scnprintf(version_info + used, sizeof(version_info) - used,
++				DHD_PREFIX " %s\n", dhd_ver);
++	if (*firm_ver)
++		used += scnprintf(version_info + used, sizeof(version_info) - used,
++				FIRM_PREFIX " %s\n", firm_ver);
++	if (nvram_p && nvram_len) {
++		const char *line_end;
++		size_t line_len = strnlen(nvram_p, min_t(size_t, nvram_len, 255));
++
++		line_end = memchr(nvram_p, '\n', line_len);
++		if (line_end)
++			line_len = line_end - nvram_p;
++		if (line_len)
++			used += scnprintf(version_info + used, sizeof(version_info) - used,
++					NV_PREFIX " %.*s\n", (int)line_len, nvram_p);
++	}
++	if (*clm_ver)
++		scnprintf(version_info + used, sizeof(version_info) - used,
++				CLM_PREFIX " %s\n", clm_ver);
+ 
+ #ifndef DHD_EXPORT_CNTL_FILE
+ 	fp = dhd_filp_open(filepath, O_RDONLY, 0);
+--- a/dhd_linux.c
++++ b/dhd_linux.c
+@@ -10132,7 +10132,7 @@
+ 			break;
+ 		}
+ 
+-		sec_save_wlinfo(fw_version, EPI_VERSION_STR, memblock, clm_version);
++		sec_save_wlinfo(fw_version, EPI_VERSION_STR, memblock, len, clm_version);
+ 		if (memblock) {
+ 			dhd_free_download_buffer(dhd, memblock, len);
+ 		}
+@@ -11672,7 +11672,7 @@
+ 			break;
+ 		}
+ 
+-		sec_save_wlinfo(fw_version, EPI_VERSION_STR, memblock, clm_version);
++		sec_save_wlinfo(fw_version, EPI_VERSION_STR, memblock, len, clm_version);
+ 		if (memblock) {
+ 			dhd_free_download_buffer(dhd, memblock, len);
+ 		}
+--- a/dhd_linux.h
++++ b/dhd_linux.h
+@@ -320,7 +320,8 @@
+ #ifdef DHD_EXPORT_CNTL_FILE
+ extern char version_info[MAX_VERSION_LEN];
+ #endif /* DHD_EXPORT_CNTL_FILE */
+-extern uint32 sec_save_wlinfo(char *firm_ver, char *dhd_ver, char *nvram_p, char *clm_ver);
++extern uint32 sec_save_wlinfo(char *firm_ver, char *dhd_ver, const char *nvram_p,
++		size_t nvram_len, char *clm_ver);
+ #endif /* WRITE_WLANINFO */
+ #ifdef LOGTRACE_FROM_FILE
+ extern int dhd_logtrace_from_file(dhd_pub_t *dhd);
+--- a/include/wlioctl.h
++++ b/include/wlioctl.h
+@@ -17393,7 +17393,7 @@
+ 	uint16	version;
+ 	uint16	len;
+ 	uint32	max_sets;
+-	wl_el_set_type_v1_t set_type[BCM_FLEX_ARRAY]; /* set-Type Values Array */
++	wl_el_set_type_v1_t set_type[]; /* set-Type Values Array */
+ } wl_el_set_all_type_v1_t;
+ 
+ typedef struct wl_staprio_cfg {
+--- a/dhd_linux.c
++++ b/dhd_linux.c
+@@ -9416,16 +9416,18 @@
+ 	bool use_logset_all_type = FALSE;
+ 	int ret = BCME_ERROR;
+ 	int err = 0;
+-	uint8 i = 0;
++	unsigned int i, logset_count;
+ 	int el_set_all_type_len;
+ 
+ 	if (!dhd || !logset_mask)
+ 		return BCME_BADARG;
+ 
++	logset_count = min_t(unsigned int, dhd->event_log_max_sets,
++				   BITS_PER_TYPE(*logset_mask));
+ 	el_set_all_type_len = OFFSETOF(wl_el_set_all_type_v1_t, set_type) +
+-		(sizeof(wl_el_set_type_v1_t) * dhd->event_log_max_sets);
+-
+-	logset_all_type_op = (wl_el_set_all_type_v1_t *) MALLOC(dhd->osh, el_set_all_type_len);
++		(sizeof(wl_el_set_type_v1_t) * logset_count);
++
++	logset_all_type_op = (wl_el_set_all_type_v1_t *) MALLOCZ(dhd->osh, el_set_all_type_len);
+ 	if (logset_all_type_op == NULL) {
+ 		DHD_ERROR(("%s: failed to allocate %d bytes for logset_all_type_op\n",
+ 			__FUNCTION__, el_set_all_type_len));
+@@ -9443,15 +9445,17 @@
+ 	logset_type.len = htod16(sizeof(wl_el_set_type_t));
+ 
+ 	/* Try with set = event_log_max_sets, if fails, use legacy event_log_set_type */
+-	logset_type.set = dhd->event_log_max_sets;
+-	err = dhd_iovar(dhd, 0, "event_log_set_type", (char *)&logset_type, sizeof(logset_type),
+-		(char *)logset_all_type_op, el_set_all_type_len, FALSE);
+-	if (err == BCME_OK) {
+-		DHD_ERROR(("%s: use optimised use_logset_all_type\n", __FUNCTION__));
+-		use_logset_all_type = TRUE;
+-	}
+-
+-	for (i = 0; i < dhd->event_log_max_sets; i++) {
++	if (logset_count == dhd->event_log_max_sets) {
++		logset_type.set = logset_count;
++		err = dhd_iovar(dhd, 0, "event_log_set_type", (char *)&logset_type, sizeof(logset_type),
++			(char *)logset_all_type_op, el_set_all_type_len, FALSE);
++		if (err == BCME_OK && dtoh32(logset_all_type_op->max_sets) >= logset_count) {
++			DHD_ERROR(("%s: use optimised use_logset_all_type\n", __FUNCTION__));
++			use_logset_all_type = TRUE;
++		}
++
++	}
++	for (i = 0; i < logset_count; i++) {
+ 		if (use_logset_all_type) {
+ 			logset_op.type = logset_all_type_op->set_type[i].type_val;
+ 		} else {
+--- a/include/wlioctl.h
++++ b/include/wlioctl.h
+@@ -1471,7 +1471,7 @@
+ 	/** in - # of elements, out - # of entries */
+ 	uint32 count;
+ 	/** variable length uint32 list */
+-	uint32 element[BCM_FLEX_ARRAY];
++	uint32 element[];
+ } wl_uint32_list_t;
+ /* Size in bytes for wl_uint32_list_t with 'count' elements */
+ #define WL_UINT32_LIST_SIZE(count) (((count) + 1) * sizeof(uint32))
+@@ -1489,7 +1489,7 @@
+ 	/** in - # of chanspecs, out - # of entries */
+ 	uint16 count;
+ 	/** variable length chanspecs list */
+-	wl_chanspec_attr_v1_t chspecs[BCM_FLEX_ARRAY];
++	wl_chanspec_attr_v1_t chspecs[];
+ } wl_chanspec_list_v1_t;
+ 
+ /* WLC_SET_ALLOW_MODE values */
+--- a/wl_cfg80211.c
++++ b/wl_cfg80211.c
+@@ -17474,7 +17474,7 @@
+ 	bool ht40_allowed;
+ 	bool dfs_radar_disabled = FALSE;
+ 	bool legacy_chan_info = FALSE;
+-	u16 list_count;
++	u32 list_count, max_count;
+ 
+ #define LOCAL_BUF_LEN 4096
+ 	list = MALLOCZ(cfg->osh, LOCAL_BUF_LEN);
+@@ -17502,15 +17502,27 @@
+ 		return err;
+ 	}
+ 
++	if (legacy_chan_info) {
++		list_count = dtoh32(((wl_uint32_list_t *)list)->count);
++		max_count = (LOCAL_BUF_LEN - OFFSETOF(wl_uint32_list_t, element)) /
++			sizeof(uint32);
++	} else {
++		list_count = dtoh16(((wl_chanspec_list_v1_t *)list)->count);
++		max_count = (LOCAL_BUF_LEN - OFFSETOF(wl_chanspec_list_v1_t, chspecs)) /
++			sizeof(wl_chanspec_attr_v1_t);
++	}
++	if (list_count > max_count) {
++		MFREE(cfg->osh, list, LOCAL_BUF_LEN);
++		return -EINVAL;
++	}
++
+ 	WL_CHANNEL_ARRAY_INIT(__wl_2ghz_channels);
+ 	WL_CHANNEL_ARRAY_INIT(__wl_5ghz_a_channels);
+ #ifdef CFG80211_6G_SUPPORT
+ 	WL_CHANNEL_ARRAY_INIT(__wl_6ghz_channels);
+ #endif /* CFG80211_6G_SUPPORT */
+ 
+-	list_count = legacy_chan_info ? ((wl_uint32_list_t *)list)->count :
+-		((wl_chanspec_list_v1_t *)list)->count;
+-	for (i = 0; i < dtoh32(list_count); i++) {
++	for (i = 0; i < list_count; i++) {
+ 		index = 0;
+ 		ht40_allowed = false;
+ 		if (legacy_chan_info) {
+--- a/dhd_linux.c
++++ b/dhd_linux.c
+@@ -6200,7 +6200,6 @@
+ #endif /* DHD_LB_TXP */
+ 		dhd->dhd_lb_candidacy_override = FALSE;
+ #endif /* DHD_LB */
+-		netdev_update_features(net);
+ #ifdef DHD_PM_OVERRIDE
+ 		g_pm_override = FALSE;
+ #endif /* DHD_PM_OVERRIDE */
+@@ -6329,6 +6328,8 @@
+ 	dhd_add_monitor_if(dhd);
+ 	dhd_net_if_unlock_local(dhd);
+ #endif /* WL_CFG80211_MONITOR */
++
++	netdev_update_features(net);
+ 
+ 	/* Allow transmit calls */
+ 	dhd_tx_start_queues(net);
+--- a/include/bcmtlv.h
++++ b/include/bcmtlv.h
+@@ -36,7 +36,7 @@
+ typedef struct bcm_tlv {
+ 	uint8	id;
+ 	uint8	len;
+-	uint8	data[BCM_FLEX_ARRAY];
++	uint8	data[];
+ } bcm_tlv_t;
+ 
+ /* size of tlv including data */
+@@ -62,7 +62,7 @@
+ 	uint8	id;
+ 	uint8	len;
+ 	uint8	ext;
+-	uint8	data[BCM_FLEX_ARRAY];
++	uint8	data[];
+ } bcm_tlv_ext_t;
+ 
+ /* get next tlv_ext - no length checks */
+@@ -167,7 +167,7 @@
+ typedef struct bcm_xtlv {
+ 	uint16	id;
+ 	uint16	len;
+-	uint8	data[BCM_FLEX_ARRAY];
++	uint8	data[];
+ } bcm_xtlv_t;
+ 
+ /* xtlv options */
+--- a/wl_cfg80211.h
++++ b/wl_cfg80211.h
+@@ -1127,7 +1127,7 @@
+ 	u32 id;			/* counter to track events */
+ 	wl_event_msg_t emsg;
+ 	u32 datalen;
+-	s8 edata[1];
++	s8 edata[];
+ };
+ 
+ /* security information with currently associated ap */
+--- a/wl_cfg80211.c
++++ b/wl_cfg80211.c
+@@ -17219,14 +17219,14 @@
+ {
+ 	struct wl_event_q *e;
+ 	s32 err = 0;
+-	uint32 evtq_size;
++	size_t evtq_size;
+ 	uint32 data_len;
+ 	unsigned long flags;
+ 
+ 	data_len = 0;
+ 	if (data)
+ 		data_len = ntoh32(msg->datalen);
+-	evtq_size = (uint32)(sizeof(struct wl_event_q) + data_len);
++	evtq_size = struct_size(e, edata, data_len);
+ 	e = (struct wl_event_q *)MALLOCZ(cfg->osh, evtq_size);
+ 	if (unlikely(!e)) {
+ 		WL_ERR(("event alloc failed\n"));
+--- a/include/wlioctl.h
++++ b/include/wlioctl.h
+@@ -19148,7 +19148,7 @@
+ 	uint16 type;
+ 	uint16 PAD;
+ 	uint16 count;
+-	wnm_bss_select_factor_params_t params[BCM_FLEX_ARRAY];
++	wnm_bss_select_factor_params_t params[];
+ } wnm_bss_select_factor_cfg_t;
+ 
+ #define WNM_BSS_SELECT_WEIGHT_VERSION   1
+--- a/wl_android.c
++++ b/wl_android.c
+@@ -15061,24 +15061,19 @@
+ 	return err;
+ }
+ 
+-/* WBTEXT_TUPLE_MIN_LEN_CHECK :strlen(low)+" "+strlen(high)+" "+strlen(factor) */
+-#define WBTEXT_TUPLE_MIN_LEN_CHECK 5
+-
+ int wl_cfg80211_wbtext_table_config(struct net_device *ndev, char *data,
+ 	char *command, int total_len)
+ {
+ 	struct bcm_cfg80211 *cfg = wl_get_cfg(ndev);
+ 	int bytes_written = 0, err = -EINVAL;
+ 	char rssi[BUFSZN], band[BUFSZN];
+-	int btcfg_len = 0, i = 0, parsed_len = 0;
++	size_t btcfg_len;
++	int i, consumed = 0;
+ 	wnm_bss_select_factor_cfg_t *btcfg;
+-	size_t slen = strlen(data);
+-	char *start_addr = NULL;
++	const size_t table_size = struct_size(btcfg, params, WL_FACTOR_TABLE_MAX_LIMIT);
+ 	u8 ioctl_buf[WLC_IOCTL_SMLEN];
+ 
+-	data[slen] = '\0';
+-	btcfg = (wnm_bss_select_factor_cfg_t *)MALLOCZ(cfg->osh,
+-		(sizeof(*btcfg) + sizeof(*btcfg) * WL_FACTOR_TABLE_MAX_LIMIT));
++	btcfg = MALLOCZ(cfg->osh, table_size);
+ 	if (unlikely(!btcfg)) {
+ 		WL_ERR(("%s: failed to allocate memory\n", __func__));
+ 		err = -ENOMEM;
+@@ -15090,7 +15085,10 @@
+ 	btcfg->type = 0;
+ 	btcfg->count = 0;
+ 
+-	sscanf(data, "%"S(BUFSZ)"s %"S(BUFSZ)"s", rssi, band);
++	if (sscanf(data, "%"S(BUFSZ)"s %"S(BUFSZ)"s %n", rssi, band, &consumed) != 2 ||
++	    !consumed)
++		goto exit;
++	data += consumed;
+ 
+ 	if (!strcasecmp(rssi, "rssi")) {
+ 		btcfg->type = WNM_BSS_SELECT_TYPE_RSSI;
+@@ -15108,7 +15106,7 @@
+ 		goto exit;
+ 	}
+ 
+-	if ((slen - 1) == (strlen(rssi) + strlen(band))) {
++	if (!*data) {
+ 		/* Getting factor table using iovar 'wnm_bss_select_table' from fw */
+ 		if ((err = wldev_iovar_getbuf(ndev, "wnm_bss_select_table", btcfg,
+ 				sizeof(*btcfg),
+@@ -15117,47 +15115,48 @@
+ 			goto exit;
+ 		}
+ 		memcpy(btcfg, ioctl_buf, sizeof(*btcfg));
+-		memcpy(btcfg, ioctl_buf, (btcfg->count+1) * sizeof(*btcfg));
+-
+-		bytes_written += snprintf(command + bytes_written, total_len - bytes_written,
++		if (btcfg->count > WL_FACTOR_TABLE_MAX_LIMIT) {
++			err = -EINVAL;
++			goto exit;
++		}
++		btcfg_len = struct_size(btcfg, params, btcfg->count);
++		if (btcfg_len > sizeof(ioctl_buf)) {
++			err = -EINVAL;
++			goto exit;
++		}
++		memcpy(btcfg, ioctl_buf, btcfg_len);
++
++		bytes_written += scnprintf(command + bytes_written, total_len - bytes_written,
+ 					"No of entries in table: %d\n", btcfg->count);
+-		bytes_written += snprintf(command + bytes_written, total_len - bytes_written,
++		bytes_written += scnprintf(command + bytes_written, total_len - bytes_written,
+ 				"%s factor table\n",
+ 				(btcfg->type == WNM_BSS_SELECT_TYPE_RSSI) ? "RSSI" : "CU");
+-		bytes_written += snprintf(command + bytes_written, total_len - bytes_written,
++		bytes_written += scnprintf(command + bytes_written, total_len - bytes_written,
+ 					"low\thigh\tfactor\n");
+-		for (i = 0; i <= btcfg->count-1; i++) {
+-			bytes_written += snprintf(command + bytes_written,
++		for (i = 0; i < btcfg->count; i++) {
++			bytes_written += scnprintf(command + bytes_written,
+ 				total_len - bytes_written, "%d\t%d\t%d\n", btcfg->params[i].low,
+ 				btcfg->params[i].high, btcfg->params[i].factor);
+ 		}
+ 		err = bytes_written;
+ 		goto exit;
+ 	} else {
+-		uint16 len = (sizeof(wnm_bss_select_factor_params_t) * WL_FACTOR_TABLE_MAX_LIMIT);
+-		memset_s(btcfg->params, len, 0, len);
+-		data += (strlen(rssi) + strlen(band) + 2);
+-		start_addr = data;
+-		slen = slen - (strlen(rssi) + strlen(band) + 2);
+-		for (i = 0; i < WL_FACTOR_TABLE_MAX_LIMIT; i++) {
+-			if (parsed_len + WBTEXT_TUPLE_MIN_LEN_CHECK <= slen) {
+-				btcfg->params[i].low = simple_strtol(data, &data, 10);
+-				data++;
+-				btcfg->params[i].high = simple_strtol(data, &data, 10);
+-				data++;
+-				btcfg->params[i].factor = simple_strtol(data, &data, 10);
+-				btcfg->count++;
+-				if (*data == '\0') {
+-					break;
+-				}
+-				data++;
+-				parsed_len = data - start_addr;
+-			} else {
+-				WL_ERR(("%s:Command usage:less no of args\n", __func__));
++		for (i = 0; *data && i < WL_FACTOR_TABLE_MAX_LIMIT; i++) {
++			unsigned int low, high, factor;
++
++			consumed = 0;
++			if (sscanf(data, "%u %u %u %n", &low, &high, &factor, &consumed) != 3 ||
++			    !consumed || low > U8_MAX || high > U8_MAX || factor > U8_MAX)
+ 				goto exit;
+-			}
+-		}
+-		btcfg_len = sizeof(*btcfg) + ((btcfg->count) * sizeof(*btcfg));
++			btcfg->params[i].low = low;
++			btcfg->params[i].high = high;
++			btcfg->params[i].factor = factor;
++			btcfg->count++;
++			data += consumed;
++		}
++		if (*data)
++			goto exit;
++		btcfg_len = struct_size(btcfg, params, btcfg->count);
+ 		if ((err = wldev_iovar_setbuf(ndev, "wnm_bss_select_table", btcfg, btcfg_len,
+ 				cfg->ioctl_buf, WLC_IOCTL_MEDLEN, &cfg->ioctl_buf_sync)) < 0) {
+ 			WL_ERR(("seting wnm_bss_select_table failed with err %d\n", err));
+@@ -15166,8 +15165,7 @@
+ 	}
+ exit:
+ 	if (btcfg) {
+-		MFREE(cfg->osh, btcfg,
+-			(sizeof(*btcfg) + sizeof(*btcfg) * WL_FACTOR_TABLE_MAX_LIMIT));
++		MFREE(cfg->osh, btcfg, table_size);
+ 	}
+ 	return err;
+ }
