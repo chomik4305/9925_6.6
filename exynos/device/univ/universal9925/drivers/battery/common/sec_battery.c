@@ -3040,6 +3040,10 @@ static void sec_bat_calc_time_to_full(struct sec_battery_info * battery)
 			charge = (battery->max_charge_power / 5) > battery->pdata->charging_current[battery->cable_type].fast_charging_current ?
 					battery->pdata->charging_current[battery->cable_type].fast_charging_current : (battery->max_charge_power / 5);
 		}
+		/* USB attach may report charging before input power is available. */
+		if (IS_ENABLED(CONFIG_MACH_R0S_EUR_OPENX) && charge <= 0)
+			charge = max(battery->current_avg, battery->current_now);
+
 		value.intval = charge;
 		psy_do_property(battery->pdata->fuelgauge_name, get,
 				POWER_SUPPLY_PROP_TIME_TO_FULL_NOW, value);
@@ -6900,6 +6904,11 @@ static int sec_battery_check_devs_registered(struct device *dev)
 			return -EPROBE_DEFER;
 		}
 	}
+
+	/* Wired charging and fuel-gauge reporting can run before WPC probes. */
+	if (IS_ENABLED(CONFIG_MACH_R0S_EUR_OPENX) ||
+	    IS_ENABLED(CONFIG_MACH_B0S_EUR_OPENX))
+		return 0;
 
 	if (!of_property_read_string(np, "battery,wireless_charger_name", &dev_name)) {
 		psy_dev = power_supply_get_by_name(dev_name);
