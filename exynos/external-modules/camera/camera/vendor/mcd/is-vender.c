@@ -27,7 +27,7 @@
 #include <linux/firmware.h>
 #include <linux/miscdevice.h>
 
-#ifdef USE_CAMERA_ADAPTIVE_MIPI
+#if defined(USE_CAMERA_ADAPTIVE_MIPI) && IS_ENABLED(CONFIG_DEV_RIL_BRIDGE)
 #include <linux/dev_ril_bridge.h>
 #endif
 #if IS_ENABLED(CONFIG_LEDS_S2MPB02_FLASH)
@@ -178,7 +178,7 @@ static bool g_init_notifier;
  * YY YY YY YY - BAND MODE
  * ZZ ZZ ZZ ZZ - FREQ INFO
  */
-#ifdef USE_CAMERA_ADAPTIVE_MIPI
+#if defined(USE_CAMERA_ADAPTIVE_MIPI) && IS_ENABLED(CONFIG_DEV_RIL_BRIDGE)
 static int is_vendor_ril_notifier(struct notifier_block *nb,
 				unsigned long size, void *buf)
 {
@@ -1575,7 +1575,7 @@ int is_vender_hw_init(struct is_vender *vender)
 		err("is_load_bin_on_boot is fail(%d)", ret);
 	}
 
-#ifdef USE_CAMERA_ADAPTIVE_MIPI
+#if defined(USE_CAMERA_ADAPTIVE_MIPI) && IS_ENABLED(CONFIG_DEV_RIL_BRIDGE)
 	is_vendor_register_ril_notifier();
 #endif
 	is_hw_init_running = false;
@@ -2674,6 +2674,7 @@ void is_vendor_store_tof_info(struct is_vender *vender, struct tof_info_t *info)
 	struct is_vender_specific *specific;
 	specific = vender->private_data;
 
-	copy_from_user(&specific->tof_info, info, sizeof(struct tof_info_t));
+	if (copy_from_user(&specific->tof_info, info, sizeof(specific->tof_info)))
+		err("failed to read ToF information");
 	return;
 }
