@@ -48,6 +48,43 @@ void cipc_func_memset(void *buf, int val, int size, int io)
 		memset(buf, val, size);
 }
 
+#ifdef CONFIG_SENSORS_SSP
+#include "ssp.h"
+
+struct ssp_rx_packet {
+	struct work_struct work;
+	unsigned int size;
+	char data[];
+};
+
+static void contexthub_ssp_receive_work(struct work_struct *work)
+{
+	struct ssp_rx_packet *packet = container_of(work, struct ssp_rx_packet, work);
+
+	ssp_handle_recv_packet(packet->data, packet->size);
+	kfree(packet);
+}
+
+static void contexthub_ssp_receive(struct contexthub_ipc_info *chub)
+{
+	struct ssp_rx_packet *packet;
+	unsigned int size = 0;
+	void *data = cipc_read_data(CIPC_REG_DATA_CHUB2AP, &size);
+
+	if (!data || !size || size > MAX_SSP_DATA_SIZE + SSP_PACKET_HEADER_SIZE || !chub->ssp_rx_queue)
+		return;
+
+	packet = kmalloc(struct_size(packet, data, size), GFP_ATOMIC);
+	if (!packet)
+		return;
+
+	packet->size = size;
+	memcpy_fromio(packet->data, data, size);
+	INIT_WORK(&packet->work, contexthub_ssp_receive_work);
+	queue_work(chub->ssp_rx_queue, &packet->work);
+}
+#endif
+
 static DEFINE_SPINLOCK(ipc_evt_lock);
 static DEFINE_SPINLOCK(ipc_data_lock);
 
@@ -144,6 +181,11 @@ static void cipc_func_handle_irq(int evt, void *priv)
 	case IRQ_EVT_C2A_INTCLR:
 		atomic_set(&chub->irq_apInt, C2A_OFF);
 		break;
+#ifdef CONFIG_SENSORS_SSP
+	case CIPC_REG_DATA_CHUB2AP:
+		contexthub_ssp_receive(chub);
+		break;
+#endif
 	case CIPC_REG_DATA_CHUB2AP_BATCH:
 		/* handle batch data */
 		cipc_loopback_test(CIPC_REG_DATA_CHUB2AP_BATCH, 0);
