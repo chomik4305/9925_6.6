@@ -66,6 +66,7 @@
 #define PIN_RESET	3
 #define PIN_FUNCTION	4
 #define PIN_REGULATOR	5
+#define PIN_REGULATOR_RANGE	9
 #define PIN_I2C		6
 #define PIN_MCLK	7
 #define PIN_REGULATOR_OPTION	8
@@ -115,6 +116,7 @@
 
 
 #define VC_NOTHING		0
+#define VC_FRO			6
 #define VC_TAILPDAF		1
 #define VC_MIPISTAT		2
 #define VC_EMBEDDED		3
@@ -403,4 +405,5 @@
 #define IS_DVFS_HPG		7
 #define IS_DVFS_END		8
 
+#define IDX_CLK_VAL	6 /* clock lane */
 #endif
