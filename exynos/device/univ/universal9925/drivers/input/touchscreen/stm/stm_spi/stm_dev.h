@@ -411,6 +411,7 @@ struct stm_ts_data {
 #endif
 	struct mutex lock;
 	bool probe_done;
+	bool suspend_aot;
 	struct sec_cmd_data sec;
 	int tx_count;
 	int rx_count;
