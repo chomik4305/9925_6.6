@@ -220,6 +220,8 @@ struct modem_data {
 
 	unsigned int sbi_pda_active_mask;
 	unsigned int sbi_pda_active_pos;
+	unsigned int sbi_tx_flowctl_mask;
+	unsigned int sbi_tx_flowctl_pos;
 	unsigned int sbi_ap_status_mask;
 	unsigned int sbi_ap_status_pos;
 
