@@ -1,0 +1,1987 @@
+--- a/drivers/net/wireless/cnss2/main.c
++++ b/drivers/net/wireless/cnss2/main.c
+@@ -4,6 +4,7 @@
+ #include <linux/delay.h>
+ #include <linux/jiffies.h>
+ #include <linux/module.h>
++#include <linux/panic_notifier.h>
+ #include <linux/of.h>
+ #include <linux/of_device.h>
+ #include <linux/pm_wakeup.h>
+@@ -2152,14 +2153,14 @@
+ 		case CNSS_DRIVER_EVENT_IDLE_RESTART:
+ 			set_bit(CNSS_DRIVER_IDLE_RESTART,
+ 				&plat_priv->driver_state);
+-			/* fall through */
++			fallthrough;
+ 		case CNSS_DRIVER_EVENT_POWER_UP:
+ 			ret = cnss_power_up_hdlr(plat_priv);
+ 			break;
+ 		case CNSS_DRIVER_EVENT_IDLE_SHUTDOWN:
+ 			set_bit(CNSS_DRIVER_IDLE_SHUTDOWN,
+ 				&plat_priv->driver_state);
+-			/* fall through */
++			fallthrough;
+ 		case CNSS_DRIVER_EVENT_POWER_DOWN:
+ 			ret = cnss_power_down_hdlr(plat_priv);
+ 			break;
+@@ -2828,7 +2829,7 @@
+ 					       &plat_priv->plat_dev->dev);
+ }
+ 
+-#if IS_ENABLED(CONFIG_INTERCONNECT_QCOM)
++#if IS_ENABLED(CONFIG_INTERCONNECT_QCOM) && !IS_ENABLED(CONFIG_SOC_S5E9925)
+ /**
+  * cnss_register_bus_scale() - Setup interconnect voting data
+  * @plat_priv: Platform data structure
+@@ -3252,12 +3253,12 @@
+ 		return count;
+ 
+ 	sscanf(buf, "%02hhx:%02hhx:%02hhx:%02hhx:%02hhx:%02hhx",
+-		(const u8*)&mac_from_macloader[0],
+-		(const u8*)&mac_from_macloader[1],
+-		(const u8*)&mac_from_macloader[2],
+-		(const u8*)&mac_from_macloader[3],
+-		(const u8*)&mac_from_macloader[4],
+-		(const u8*)&mac_from_macloader[5]);
++		&mac_from_macloader[0],
++		&mac_from_macloader[1],
++		&mac_from_macloader[2],
++		&mac_from_macloader[3],
++		&mac_from_macloader[4],
++		&mac_from_macloader[5]);
+ 
+ 	cnss_pr_info("Assigning MAC from Macloader %02hhx:%02hhx:%02hhx:%02hhx:%02hhx:%02hhx\n",
+ 		mac_from_macloader[0], mac_from_macloader[1],mac_from_macloader[2],
+@@ -3449,7 +3450,7 @@
+ {
+ 	int ret = 0;
+ 
+-	ret = devm_device_add_group(&plat_priv->plat_dev->dev,
++	ret = device_add_group(&plat_priv->plat_dev->dev,
+ 				    &cnss_attr_group);
+ 	if (ret) {
+ 		cnss_pr_err("Failed to create cnss device group, err = %d\n",
+@@ -3475,7 +3476,7 @@
+ 	sec_remove_wifi_sysfs(plat_priv);
+ 	complete_all(&plat_priv->macloader_done);
+ #endif /* CONFIG_SEC_SS_CNSS_FEATURE_SYSFS */
+-	devm_device_remove_group(&plat_priv->plat_dev->dev, &cnss_attr_group);
++	device_remove_group(&plat_priv->plat_dev->dev, &cnss_attr_group);
+ }
+ 
+ static int cnss_event_work_init(struct cnss_plat_data *plat_priv)
+--- a/drivers/net/wireless/cnss2/main.h
++++ b/drivers/net/wireless/cnss2/main.h
+@@ -12,7 +12,7 @@
+ #endif
+ #include <linux/etherdevice.h>
+ #include <linux/firmware.h>
+-#if IS_ENABLED(CONFIG_INTERCONNECT_QCOM)
++#if IS_ENABLED(CONFIG_INTERCONNECT_QCOM) && !IS_ENABLED(CONFIG_SOC_S5E9925)
+ #include <linux/interconnect.h>
+ #endif
+ #include <linux/mailbox_client.h>
+@@ -171,7 +171,7 @@
+ };
+ #endif
+ 
+-#if IS_ENABLED(CONFIG_INTERCONNECT_QCOM)
++#if IS_ENABLED(CONFIG_INTERCONNECT_QCOM) && !IS_ENABLED(CONFIG_SOC_S5E9925)
+ /**
+  * struct cnss_bus_bw_cfg - Interconnect vote data
+  * @avg_bw: Vote for average bandwidth
+--- a/drivers/net/wireless/cnss2/pci.c
++++ b/drivers/net/wireless/cnss2/pci.c
+@@ -34,7 +34,7 @@
+ 
+ #define PCI_DMA_MASK_32_BIT		DMA_BIT_MASK(32)
+ #define PCI_DMA_MASK_36_BIT		DMA_BIT_MASK(36)
+-#define PCI_DMA_MASK_64_BIT		DMA_BIT_MASK(64)
++#define PCI_DMA_MASK_64_BIT		U64_MAX
+ 
+ #define MHI_NODE_NAME			"qcom,mhi"
+ #define MHI_MSI_NAME			"MHI"
+@@ -175,7 +175,7 @@
+ 	},
+ };
+ 
+-static const struct mhi_event_config cnss_mhi_events[] = {
++static struct mhi_event_config cnss_mhi_events[] = {
+ 	{
+ 		.num_elements = 32,
+ 		.irq_moderation_ms = 0,
+@@ -1035,7 +1035,7 @@
+ 	return ret;
+ }
+ 
+-#if IS_ENABLED(CONFIG_INTERCONNECT_QCOM)
++#if IS_ENABLED(CONFIG_INTERCONNECT_QCOM) && !IS_ENABLED(CONFIG_SOC_S5E9925)
+ /**
+  * cnss_setup_bus_bandwidth() - Setup interconnect vote for given bandwidth
+  * @plat_priv: Platform private data struct
+@@ -1635,8 +1635,6 @@
+ 	 */
+ 	msleep(WAKE_EVENT_TIMEOUT);
+ 
+-	mhi_irq_setup(pci_priv->mhi_ctrl, false);
+-
+ 	ret = cnss_suspend_pci_link(pci_priv);
+ 	if (ret)
+ 		cnss_pr_err("Failed to suspend PCI link, err = %d\n", ret);
+@@ -1650,9 +1648,6 @@
+ 
+ 	mod_timer(&pci_priv->dev_rddm_timer,
+ 		  jiffies + msecs_to_jiffies(DEV_RDDM_TIMEOUT));
+-	
+-	/* Make sure MHI MSIs are enabled to receive RDDM event */
+-	mhi_irq_setup(pci_priv->mhi_ctrl, true);
+ 
+ 	cnss_mhi_debug_reg_dump(pci_priv);
+ 	cnss_pci_soc_scratch_reg_dump(pci_priv);
+@@ -1869,6 +1864,7 @@
+ 		pbl_log_sram_start = WCN7850_DEBUG_PBL_LOG_SRAM_START;
+ 		pbl_log_max_size = WCN7850_DEBUG_PBL_LOG_SRAM_MAX_SIZE;
+ 		sbl_log_max_size = WCN7850_DEBUG_SBL_LOG_SRAM_MAX_SIZE;
++		fallthrough;
+ 	default:
+ 		return;
+ 	}
+@@ -2148,8 +2144,10 @@
+ 		if (ret) {
+ 			cnss_pr_err("Failed to trigger RDDM, err = %d\n", ret);
+ 
++#if IS_ENABLED(CONFIG_MHI_BUS_MISC)
+ 			cnss_pr_dbg("Sending host reset req\n");
+ 			ret = mhi_force_reset(pci_priv->mhi_ctrl);
++#endif
+ 		}
+ 		break;
+ 	case CNSS_MHI_RDDM_DONE:
+@@ -3598,6 +3596,7 @@
+ 	case EXYNOS_PCIE_EVENT_CPL_TIMEOUT:
+                cnss_pr_err("Received PCI CPL timeout event, link possibly down\n");
+                /* Fall through, handle it as link down */
++		fallthrough;
+ 	case EXYNOS_PCIE_EVENT_LINKDOWN:
+ 		exynos_pcie_set_perst(EXYNOS_RC_ID, false);
+ 		if (test_bit(ENABLE_PCI_LINK_DOWN_PANIC,
+@@ -4847,7 +4846,7 @@
+ 	cnss_pr_dbg("IOMMU map: iova %lx, len %zu\n", iova, len);
+ 
+ 	ret = iommu_map(pci_priv->iommu_domain, iova,
+-			rounddown(paddr, PAGE_SIZE), len, flag);
++			rounddown(paddr, PAGE_SIZE), len, flag, GFP_KERNEL);
+ 	if (ret) {
+ 		cnss_pr_err("PA to IOVA mapping failed, ret %d\n", ret);
+ 		return ret;
+@@ -5150,13 +5149,13 @@
+ 
+ 	cnss_pr_dbg("Set PCI DMA MASK (0x%llx)\n", pci_priv->dma_bit_mask);
+ 
+-	ret = pci_set_dma_mask(pci_dev, pci_priv->dma_bit_mask);
++	ret = dma_set_mask(&pci_dev->dev, pci_priv->dma_bit_mask);
+ 	if (ret) {
+ 		cnss_pr_err("Failed to set PCI DMA mask, err = %d\n", ret);
+ 		goto release_region;
+ 	}
+ 
+-	ret = pci_set_consistent_dma_mask(pci_dev, pci_priv->dma_bit_mask);
++	ret = dma_set_coherent_mask(&pci_dev->dev, pci_priv->dma_bit_mask);
+ 	if (ret) {
+ 		cnss_pr_err("Failed to set PCI consistent DMA mask, err = %d\n",
+ 			    ret);
+@@ -5647,7 +5646,7 @@
+ 	if (cnss_pci_check_link_status(pci_priv))
+ 		return;
+ 
+-	mhi_debug_reg_dump(pci_priv->mhi_ctrl);
++	cnss_mhi_debug_reg_dump(pci_priv);
+ 	cnss_pci_dump_ce_reg(pci_priv, CNSS_CE_COMMON);
+ 	cnss_pci_dump_ce_reg(pci_priv, CNSS_CE_09);
+ 	cnss_pci_dump_ce_reg(pci_priv, CNSS_CE_10);
+@@ -5828,7 +5827,7 @@
+ 	total_size += tlv_len;
+ 	cnss_pr_dbg("%s: CNSS_FW_RDDM, len = %u\n", __func__, tlv_len);
+ 
+-	mhi_dump_sfr(pci_priv->mhi_ctrl);
++	cnss_mhi_dump_sfr(pci_priv);
+ 
+ 	cnss_pr_dbg("Collect remote heap dump segment\n");
+ 	dump_seg->v_address = &tlv_hdr[CNSS_FW_REMOTE_HEAP];
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/dp/wifi3.0/dp_internal.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/dp/wifi3.0/dp_internal.h
+@@ -648,7 +648,7 @@
+ };
+ 
+ #if DP_PRINT_ENABLE
+-#include <stdarg.h>       /* va_list */
++#include <linux/stdarg.h>       /* va_list */
+ #include <qdf_types.h> /* qdf_vprint */
+ #include <cdp_txrx_handle.h>
+ 
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/hif/src/ath_procfs.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/hif/src/ath_procfs.c
+@@ -71,7 +71,7 @@
+ {
+ 	struct hif_opaque_softc *scn;
+ 
+-	scn = (struct hif_opaque_softc *)PDE_DATA(file_inode(file));
++	scn = (struct hif_opaque_softc *)pde_data(file_inode(file));
+ 	return (void *)scn;
+ }
+ 
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/hif/src/hif_exec.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/hif/src/hif_exec.c
+@@ -711,7 +711,7 @@
+ 	ctx->exec_ctx.inited = true;
+ 	ctx->exec_ctx.scale_bin_shift = scale;
+ 	qdf_net_if_create_dummy_if((struct qdf_net_if *)&ctx->netdev);
+-	netif_napi_add(&(ctx->netdev), &(ctx->napi), hif_exec_poll,
++	netif_napi_add_weight(&(ctx->netdev), &(ctx->napi), hif_exec_poll,
+ 		       QCA_NAPI_BUDGET);
+ 	napi_enable(&ctx->napi);
+ 
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/hif/src/hif_napi.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/hif/src/hif_napi.c
+@@ -82,7 +82,7 @@
+ 	struct qdf_net_if *nd = (struct qdf_net_if *)&napii->rx_thread_netdev;
+ 
+ 	qdf_net_if_create_dummy_if(nd);
+-	netif_napi_add(&napii->rx_thread_netdev, &napii->rx_thread_napi,
++	netif_napi_add_weight(&napii->rx_thread_netdev, &napii->rx_thread_napi,
+ 		       hif_rxthread_napi_poll, 64);
+ 	napi_enable(&napii->rx_thread_napi);
+ }
+@@ -206,7 +206,7 @@
+ 
+ 		NAPI_DEBUG("adding napi=%pK to netdev=%pK (poll=%pK, bdgt=%d)",
+ 			   &(napii->napi), &(napii->netdev), poll, budget);
+-		netif_napi_add(&(napii->netdev), &(napii->napi), poll, budget);
++		netif_napi_add_weight(&(napii->netdev), &(napii->napi), poll, budget);
+ 
+ 		NAPI_DEBUG("after napi_add");
+ 		NAPI_DEBUG("napi=0x%pK, netdev=0x%pK",
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/hif/src/pcie/if_pci.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/hif/src/pcie/if_pci.c
+@@ -1746,23 +1746,23 @@
+ 	/* if CONFIG_ARM_LPAE is enabled, we have to set 64 bits mask
+ 	 * for 32 bits device also.
+ 	 */
+-	ret =  pci_set_dma_mask(pdev, DMA_BIT_MASK(64));
++	ret =  dma_set_mask(&pdev->dev, DMA_BIT_MASK(64));
+ 	if (ret) {
+ 		hif_err("Cannot enable 64-bit pci DMA");
+ 		goto err_dma;
+ 	}
+-	ret = pci_set_consistent_dma_mask(pdev, DMA_BIT_MASK(64));
++	ret = dma_set_coherent_mask(&pdev->dev, DMA_BIT_MASK(64));
+ 	if (ret) {
+ 		hif_err("Cannot enable 64-bit DMA");
+ 		goto err_dma;
+ 	}
+ #else
+-	ret = pci_set_dma_mask(pdev, DMA_BIT_MASK(32));
++	ret = dma_set_mask(&pdev->dev, DMA_BIT_MASK(32));
+ 	if (ret) {
+ 		hif_err("Cannot enable 32-bit pci DMA");
+ 		goto err_dma;
+ 	}
+-	ret = pci_set_consistent_dma_mask(pdev, DMA_BIT_MASK(32));
++	ret = dma_set_coherent_mask(&pdev->dev, DMA_BIT_MASK(32));
+ 	if (ret) {
+ 		hif_err("Cannot enable 32-bit consistent DMA!");
+ 		goto err_dma;
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/hif/src/sdio/transfer/mailbox.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/hif/src/sdio/transfer/mailbox.c
+@@ -1887,7 +1887,7 @@
+ 		}
+ 	}
+ 
+-	complete_and_exit(&device->async_completion, 0);
++	kthread_complete_and_exit(&device->async_completion, 0);
+ 
+ 	return 0;
+ }
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/os_if/linux/mlme/src/osif_cm_connect_rsp.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/os_if/linux/mlme/src/osif_cm_connect_rsp.c
+@@ -397,7 +397,7 @@
+ 		conn_rsp_params.status = WLAN_STATUS_UNSPECIFIED_FAILURE;
+ 	} else {
+ 		conn_rsp_params.status = status;
+-		conn_rsp_params.bssid = rsp->bssid.bytes;
++		conn_rsp_params.links[0].bssid = rsp->bssid.bytes;
+ 		conn_rsp_params.timeout_reason =
+ 			osif_convert_timeout_reason(rsp->reason);
+ 		osif_cm_get_assoc_req_ie_data(&rsp->connect_ies.assoc_req,
+@@ -406,7 +406,7 @@
+ 		osif_cm_get_assoc_rsp_ie_data(&rsp->connect_ies.assoc_rsp,
+ 					      &conn_rsp_params.resp_ie_len,
+ 					      &conn_rsp_params.resp_ie);
+-		conn_rsp_params.bss = bss;
++		conn_rsp_params.links[0].bss = bss;
+ 		osif_populate_fils_params(&conn_rsp_params,
+ 					  rsp->connect_ies.fils_ie);
+ 		osif_cm_save_gtk(vdev, rsp);
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/os_if/linux/mlme/src/osif_cm_req.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/os_if/linux/mlme/src/osif_cm_req.c
+@@ -48,34 +48,7 @@
+ 	}
+ }
+ 
+-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 9, 0)
+-static QDF_STATUS
+-osif_cm_update_wep_seq_info(struct wlan_cm_connect_req *connect_req,
+-			    const struct cfg80211_connect_params *req)
+-{
+-	if (req->crypto.wep_keys->seq_len) {
+-		connect_req->crypto.wep_keys.seq_len =
+-						req->crypto.wep_keys->seq_len;
+-		connect_req->crypto.wep_keys.seq =
+-			qdf_mem_malloc(connect_req->crypto.wep_keys.seq_len);
+-		if (!connect_req->crypto.wep_keys.seq) {
+-			osif_cm_free_wep_key_params(connect_req);
+-			return QDF_STATUS_E_NOMEM;
+-		}
+-		qdf_mem_copy(connect_req->crypto.wep_keys.seq,
+-			     req->crypto.wep_keys->seq,
+-			     connect_req->crypto.wep_keys.seq_len);
+-	}
+-	return QDF_STATUS_SUCCESS;
+-}
+-#else
+-static inline QDF_STATUS
+-osif_cm_update_wep_seq_info(struct wlan_cm_connect_req *connect_req,
+-			    const struct cfg80211_connect_params *req)
+-{
+-	return QDF_STATUS_SUCCESS;
+-}
+-#endif
++
+ 
+ static QDF_STATUS
+ osif_cm_set_wep_key_params(struct wlan_cm_connect_req *connect_req,
+@@ -95,7 +68,7 @@
+ 	qdf_mem_copy(connect_req->crypto.wep_keys.key, req->key,
+ 		     connect_req->crypto.wep_keys.key_len);
+ 
+-	return osif_cm_update_wep_seq_info(connect_req, req);
++	return QDF_STATUS_SUCCESS;
+ }
+ 
+ static void osif_cm_set_auth_type(struct wlan_cm_connect_req *connect_req,
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/os_if/linux/mlme/src/osif_cm_roam_rsp.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/os_if/linux/mlme/src/osif_cm_roam_rsp.c
+@@ -70,7 +70,7 @@
+ {
+ 	struct cfg80211_roam_info info = {0};
+ 
+-	info.bss = bss;
++	info.links[0].bss = bss;
+ 	info.req_ie = req_ie;
+ 	info.req_ie_len = req_ie_len;
+ 	info.resp_ie = resp_ie;
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/inc/qdf_talloc.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/inc/qdf_talloc.h
+@@ -157,7 +157,7 @@
+ static inline void
+ __qdf_tfree_fl(void *ptr, const char *func, const uint16_t line)
+ {
+-	__free(ptr);
++	__qdf_free(ptr);
+ }
+ 
+ static inline void
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/inc/qdf_trace.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/inc/qdf_trace.h
+@@ -27,7 +27,7 @@
+ 
+ /* Include Files */
+ #include  <qdf_types.h>         /* For QDF_MODULE_ID... */
+-#include  <stdarg.h>            /* For va_list... */
++#include  <linux/stdarg.h>            /* For va_list... */
+ #include  <qdf_status.h>
+ #include  <qdf_nbuf.h>
+ #include  <i_qdf_types.h>
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/inc/qdf_types.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/inc/qdf_types.h
+@@ -28,7 +28,7 @@
+ 
+ /* Include Files */
+ #include <i_qdf_types.h>
+-#include <stdarg.h>
++#include <linux/stdarg.h>
+ #ifdef TSOSEG_DEBUG
+ #include <qdf_atomic.h>
+ #endif
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/linux/src/i_qdf_defer.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/linux/src/i_qdf_defer.h
+@@ -30,7 +30,11 @@
+ #include <qdf_status.h>
+ #include <qdf_trace.h>
+ 
+-typedef struct tasklet_struct __qdf_bh_t;
++typedef struct {
++	struct tasklet_struct tasklet;
++	qdf_defer_fn_t fn;
++	void *arg;
++} __qdf_bh_t;
+ typedef struct workqueue_struct __qdf_workqueue_t;
+ 
+ /**
+@@ -47,7 +51,12 @@
+ 
+ extern void __qdf_defer_func(struct work_struct *work);
+ 
+-typedef void (*__qdf_bh_fn_t)(unsigned long arg);
++static inline void __qdf_bh_run(struct tasklet_struct *tasklet)
++{
++	__qdf_bh_t *bh = container_of(tasklet, __qdf_bh_t, tasklet);
++
++	bh->fn(bh->arg);
++}
+ 
+ /**
+  * __qdf_init_work - Initialize a work/task queue, This runs in non-interrupt
+@@ -187,9 +196,11 @@
+  * Return: none
+  */
+ static inline QDF_STATUS
+-__qdf_init_bh(struct tasklet_struct *bh, qdf_defer_fn_t func, void *arg)
+-{
+-	tasklet_init(bh, (__qdf_bh_fn_t) func, (unsigned long)arg);
++__qdf_init_bh(__qdf_bh_t *bh, qdf_defer_fn_t func, void *arg)
++{
++	bh->fn = func;
++	bh->arg = arg;
++	tasklet_setup(&bh->tasklet, __qdf_bh_run);
+ 	return QDF_STATUS_SUCCESS;
+ }
+ 
+@@ -198,9 +209,9 @@
+  * @bh: pointer to bottom
+  * Return: none
+  */
+-static inline QDF_STATUS __qdf_sched_bh(struct tasklet_struct *bh)
+-{
+-	tasklet_schedule(bh);
++static inline QDF_STATUS __qdf_sched_bh(__qdf_bh_t *bh)
++{
++	tasklet_schedule(&bh->tasklet);
+ 	return QDF_STATUS_SUCCESS;
+ }
+ 
+@@ -222,9 +233,9 @@
+  * @bh: pointer to bottom
+  * Return: none
+  */
+-static inline QDF_STATUS __qdf_disable_bh(struct tasklet_struct *bh)
+-{
+-	tasklet_kill(bh);
++static inline QDF_STATUS __qdf_disable_bh(__qdf_bh_t *bh)
++{
++	tasklet_kill(&bh->tasklet);
+ 	return QDF_STATUS_SUCCESS;
+ }
+ 
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/linux/src/i_qdf_dev.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/linux/src/i_qdf_dev.h
+@@ -42,7 +42,7 @@
+ #define __qdf_for_each_cpu(cpu, maskp) \
+ for_each_cpu(cpu, maskp)
+ #define __qdf_for_each_cpu_not(cpu, maskp) \
+-for_each_cpu_not(cpu, maskp)
++for_each_cpu_andnot(cpu, cpu_possible_mask, maskp)
+ 
+ /**
+  * __qdf_dev_alloc_mem() - allocate memory
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/linux/src/i_qdf_talloc.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/linux/src/i_qdf_talloc.h
+@@ -38,9 +38,9 @@
+ #define __zalloc_auto(size) \
+ 	kzalloc(size, __can_sleep() ? GFP_KERNEL : GFP_ATOMIC)
+ 
+-#define __free(ptr) kfree(ptr)
++#define __qdf_free(ptr) kfree(ptr)
+ 
+-#define __alloc_size(ptr) ksize(ptr)
++#define __qdf_alloc_size(ptr) ksize(ptr)
+ 
+ #endif /* __I_QDF_TALLOC_H */
+ 
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/linux/src/qdf_event.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/qdf/linux/src/qdf_event.c
+@@ -29,6 +29,7 @@
+ #include "qdf_event.h"
+ #include "qdf_mc_timer.h"
+ #include "qdf_timer.h"
++#include <linux/kthread.h>
+ #include <qdf_module.h>
+ 
+ struct qdf_evt_node {
+@@ -380,11 +381,6 @@
+ 
+ QDF_STATUS qdf_exit_thread(QDF_STATUS status)
+ {
+-	if (status == QDF_STATUS_SUCCESS)
+-		do_exit(0);
+-	else
+-		do_exit(SIGKILL);
+-
+-	return QDF_STATUS_SUCCESS;
++	kthread_complete_and_exit(NULL, status == QDF_STATUS_SUCCESS ? 0 : SIGKILL);
+ }
+ qdf_export_symbol(qdf_exit_thread);
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/scheduler/inc/scheduler_api.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/scheduler/inc/scheduler_api.h
+@@ -71,6 +71,7 @@
+  * Messages should use either bodyptr or bodyval; not both !!!
+  * @callback: callback to be called by scheduler thread once message is posted
+  *   and scheduler thread has started processing the message.
++ * @timer_callback: callback and context for SYS_MSG_ID_MC_TIMER.
+  * @flush_callback: flush callback which will be invoked during driver unload
+  *   such that component can release the ref count of common global objects
+  *   like PSOC, PDEV, VDEV and PEER. A component needs to populate flush
+@@ -87,6 +88,7 @@
+ 	uint32_t bodyval;
+ 	void *bodyptr;
+ 	scheduler_msg_process_fn_t callback;
++	qdf_mc_timer_callback_t timer_callback;
+ 	scheduler_msg_process_fn_t flush_callback;
+ 	qdf_list_node_t node;
+ #ifdef WLAN_SCHED_HISTORY_SIZE
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/scheduler/src/scheduler_api.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/scheduler/src/scheduler_api.c
+@@ -470,10 +470,7 @@
+ 	if (msg->reserved != SYS_MSG_COOKIE || msg->type != SYS_MSG_ID_MC_TIMER)
+ 		return sched_ctx->legacy_sys_handler(msg);
+ 
+-	/* scheduler_msg_process_fn_t and qdf_mc_timer_callback_t have
+-	 * different parameters and return type
+-	 */
+-	timer_callback = (qdf_mc_timer_callback_t)msg->callback;
++	timer_callback = msg->timer_callback;
+ 	QDF_BUG(timer_callback);
+ 	if (!timer_callback)
+ 		return QDF_STATUS_E_FAILURE;
+@@ -661,7 +658,7 @@
+ 	/* serialize to scheduler controller thread */
+ 	msg.type = SYS_MSG_ID_MC_TIMER;
+ 	msg.reserved = SYS_MSG_COOKIE;
+-	msg.callback = (scheduler_msg_process_fn_t)callback;
++	msg.timer_callback = callback;
+ 	msg.bodyptr = user_data;
+ 	msg.bodyval = 0;
+ 
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/scheduler/src/scheduler_core.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/scheduler/src/scheduler_core.c
+@@ -75,6 +75,7 @@
+ 	uint64_t started_at_us = qdf_get_log_timestamp_usecs();
+ 	struct sched_history_item hist = {
+ 		.callback = msg->callback,
++		.timer_callback = msg->timer_callback,
+ 		.type_id = msg->type,
+ 		.queue_start_us = msg->queued_at_us,
+ 		.queue_duration_us = started_at_us - msg->queued_at_us,
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/target_if/mlme/vdev_mgr/src/target_if_vdev_mgr_rx_ops.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/target_if/mlme/vdev_mgr/src/target_if_vdev_mgr_rx_ops.c
+@@ -202,14 +202,7 @@
+ 	msg.type = SYS_MSG_ID_MC_TIMER;
+ 	msg.reserved = SYS_MSG_COOKIE;
+ 
+-	/* msg.callback will explicitly cast back to qdf_mc_timer_callback_t
+-	 * in scheduler_timer_q_mq_handler.
+-	 * but in future we do not want to introduce more this kind of
+-	 * typecast by properly using QDF MC timer for MCC from get go in
+-	 * common code.
+-	 */
+-	msg.callback =
+-		(scheduler_msg_process_fn_t)target_if_vdev_mgr_rsp_timer_cb;
++	msg.timer_callback = target_if_vdev_mgr_rsp_timer_cb;
+ 	msg.bodyptr = arg;
+ 	msg.bodyval = 0;
+ 	msg.flush_callback = target_if_vdev_mgr_rsp_flush_cb;
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/umac/cmn_services/serialization/src/wlan_serialization_internal.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/umac/cmn_services/serialization/src/wlan_serialization_internal.c
+@@ -624,14 +624,7 @@
+ 
+ 	qdf_mem_copy(timeout_cmd, cmd, sizeof(*timeout_cmd));
+ 
+-	/* msg.callback will explicitly cast back to qdf_mc_timer_callback_t
+-	 * in scheduler_timer_q_mq_handler.
+-	 * but in future we do not want to introduce more this kind of
+-	 * typecast by properly using QDF MC timer for MCC from get go in
+-	 * common code.
+-	 */
+-	msg.callback =
+-		(scheduler_msg_process_fn_t)wlan_serialization_generic_timer_cb;
++	msg.timer_callback = wlan_serialization_generic_timer_cb;
+ 	msg.bodyptr = timeout_cmd;
+ 	msg.bodyval = 0;
+ 	msg.flush_callback = wlan_serialization_mc_flush_noop;
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/utils/epping/src/epping_rx.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/utils/epping/src/epping_rx.c
+@@ -138,7 +138,7 @@
+ 			if (hdd_napi_enabled(HDD_NAPI_ANY))
+ 				netif_receive_skb(pktSkb);
+ 			else
+-				netif_rx_ni(pktSkb);
++				netif_rx(pktSkb);
+ 			if ((adapter->stats.rx_packets %
+ 				 EPPING_STATS_LOG_COUNT) == 0) {
+ 				EPPING_LOG(QDF_TRACE_LEVEL_FATAL,
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/utils/epping/src/epping_txrx.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/utils/epping/src/epping_txrx.c
+@@ -220,7 +220,7 @@
+ 	struct sockaddr *psta_mac_addr = addr;
+ 	qdf_mem_copy(&adapter->macAddressCurrent,
+ 		     psta_mac_addr->sa_data, ETH_ALEN);
+-	qdf_mem_copy(dev->dev_addr, psta_mac_addr->sa_data, ETH_ALEN);
++	eth_hw_addr_set(dev, psta_mac_addr->sa_data);
+ 	return 0;
+ }
+ 
+@@ -379,7 +379,7 @@
+ 	adapter->dev = dev;
+ 	adapter->pEpping_ctx = pEpping_ctx;
+ 	adapter->device_mode = device_mode;    /* station, SAP, etc */
+-	qdf_mem_copy(dev->dev_addr, (void *)macAddr, sizeof(tSirMacAddr));
++	eth_hw_addr_set(dev, macAddr);
+ 	qdf_mem_copy(adapter->macAddressCurrent.bytes,
+ 		     macAddr, sizeof(tSirMacAddr));
+ 	qdf_spinlock_create(&adapter->data_lock);
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/utils/logging/src/wlan_logging_sock_svc.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/utils/logging/src/wlan_logging_sock_svc.c
+@@ -22,6 +22,7 @@
+ ******************************************************************************/
+ 
+ #ifdef WLAN_LOGGING_SOCK_SVC_ENABLE
++#include <linux/panic_notifier.h>
+ #include <linux/vmalloc.h>
+ #include <wlan_logging_sock_svc.h>
+ #include <linux/kthread.h>
+@@ -703,7 +704,8 @@
+ 
+ 		wnl = (tAniNlHdr *) nlh;
+ 		wnl->radio = plog_msg->radio;
+-		memcpy(&wnl->wmsg, plog_msg->logbuf,
++		memcpy((u8 *)nlmsg_data(nlh) + sizeof(wnl->radio),
++		       plog_msg->logbuf,
+ 		       plog_msg->filled_length + sizeof(tAniHdr));
+ 
+ 		spin_lock_irqsave(&gwlan_logging.spin_lock, flags);
+@@ -921,7 +923,7 @@
+ 			  &gwlan_logging.eventFlag);
+ 	}
+ 
+-	complete_and_exit(&gwlan_logging.shutdown_comp, 0);
++	kthread_complete_and_exit(&gwlan_logging.shutdown_comp, 0);
+ 
+ 	return 0;
+ }
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/utils/pktlog/linux_ac.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/utils/pktlog/linux_ac.c
+@@ -310,7 +310,7 @@
+ {
+ 	struct pktlog_dev_t *pl_dev = get_pktlog_handle();
+ 	struct ath_pktlog_info_lnx *pl_info_lnx;
+-	char *proc_name;
++	char *proc_name, *path;
+ 
+ 	if (pl_dev) {
+ 		pl_info_lnx = PL_INFO_LNX(pl_dev->pl_info);
+@@ -327,76 +327,67 @@
+ 	 * /proc/sys/PKTLOG_PROC_DIR/<adapter>/size for changing the buffer size
+ 	 */
+ 	memset(pl_info_lnx->sysctls, 0, sizeof(pl_info_lnx->sysctls));
+-	pl_info_lnx->sysctls[0].procname = PKTLOG_PROC_DIR;
+-	pl_info_lnx->sysctls[0].mode = PKTLOG_PROCSYS_DIR_PERM;
+-	pl_info_lnx->sysctls[0].child = &pl_info_lnx->sysctls[2];
+-
+-	/* [1] is NULL terminator */
+-	pl_info_lnx->sysctls[2].procname = proc_name;
+-	pl_info_lnx->sysctls[2].mode = PKTLOG_PROCSYS_DIR_PERM;
+-	pl_info_lnx->sysctls[2].child = &pl_info_lnx->sysctls[4];
+-
+-	/* [3] is NULL terminator */
+-	pl_info_lnx->sysctls[4].procname = "enable";
++	pl_info_lnx->sysctls[0].procname = "enable";
++	pl_info_lnx->sysctls[0].mode = PKTLOG_PROCSYS_PERM;
++	pl_info_lnx->sysctls[0].proc_handler = ath_sysctl_pktlog_enable;
++	pl_info_lnx->sysctls[0].extra1 = scn;
++
++	pl_info_lnx->sysctls[1].procname = "size";
++	pl_info_lnx->sysctls[1].mode = PKTLOG_PROCSYS_PERM;
++	pl_info_lnx->sysctls[1].proc_handler = ath_sysctl_pktlog_size;
++	pl_info_lnx->sysctls[1].extra1 = scn;
++
++	pl_info_lnx->sysctls[2].procname = "options";
++	pl_info_lnx->sysctls[2].mode = PKTLOG_PROCSYS_PERM;
++	pl_info_lnx->sysctls[2].proc_handler = proc_dointvec;
++	pl_info_lnx->sysctls[2].data = &pl_info_lnx->info.options;
++	pl_info_lnx->sysctls[2].maxlen = sizeof(pl_info_lnx->info.options);
++
++	pl_info_lnx->sysctls[3].procname = "sack_thr";
++	pl_info_lnx->sysctls[3].mode = PKTLOG_PROCSYS_PERM;
++	pl_info_lnx->sysctls[3].proc_handler = proc_dointvec;
++	pl_info_lnx->sysctls[3].data = &pl_info_lnx->info.sack_thr;
++	pl_info_lnx->sysctls[3].maxlen = sizeof(pl_info_lnx->info.sack_thr);
++
++	pl_info_lnx->sysctls[4].procname = "tail_length";
+ 	pl_info_lnx->sysctls[4].mode = PKTLOG_PROCSYS_PERM;
+-	pl_info_lnx->sysctls[4].proc_handler = ath_sysctl_pktlog_enable;
+-	pl_info_lnx->sysctls[4].extra1 = scn;
+-
+-	pl_info_lnx->sysctls[5].procname = "size";
++	pl_info_lnx->sysctls[4].proc_handler = proc_dointvec;
++	pl_info_lnx->sysctls[4].data = &pl_info_lnx->info.tail_length;
++	pl_info_lnx->sysctls[4].maxlen = sizeof(pl_info_lnx->info.tail_length);
++
++	pl_info_lnx->sysctls[5].procname = "thruput_thresh";
+ 	pl_info_lnx->sysctls[5].mode = PKTLOG_PROCSYS_PERM;
+-	pl_info_lnx->sysctls[5].proc_handler = ath_sysctl_pktlog_size;
+-	pl_info_lnx->sysctls[5].extra1 = scn;
+-
+-	pl_info_lnx->sysctls[6].procname = "options";
++	pl_info_lnx->sysctls[5].proc_handler = proc_dointvec;
++	pl_info_lnx->sysctls[5].data = &pl_info_lnx->info.thruput_thresh;
++	pl_info_lnx->sysctls[5].maxlen =
++		sizeof(pl_info_lnx->info.thruput_thresh);
++
++	pl_info_lnx->sysctls[6].procname = "phyerr_thresh";
+ 	pl_info_lnx->sysctls[6].mode = PKTLOG_PROCSYS_PERM;
+ 	pl_info_lnx->sysctls[6].proc_handler = proc_dointvec;
+-	pl_info_lnx->sysctls[6].data = &pl_info_lnx->info.options;
+-	pl_info_lnx->sysctls[6].maxlen = sizeof(pl_info_lnx->info.options);
+-
+-	pl_info_lnx->sysctls[7].procname = "sack_thr";
++	pl_info_lnx->sysctls[6].data = &pl_info_lnx->info.phyerr_thresh;
++	pl_info_lnx->sysctls[6].maxlen =
++		sizeof(pl_info_lnx->info.phyerr_thresh);
++
++	pl_info_lnx->sysctls[7].procname = "per_thresh";
+ 	pl_info_lnx->sysctls[7].mode = PKTLOG_PROCSYS_PERM;
+ 	pl_info_lnx->sysctls[7].proc_handler = proc_dointvec;
+-	pl_info_lnx->sysctls[7].data = &pl_info_lnx->info.sack_thr;
+-	pl_info_lnx->sysctls[7].maxlen = sizeof(pl_info_lnx->info.sack_thr);
+-
+-	pl_info_lnx->sysctls[8].procname = "tail_length";
++	pl_info_lnx->sysctls[7].data = &pl_info_lnx->info.per_thresh;
++	pl_info_lnx->sysctls[7].maxlen = sizeof(pl_info_lnx->info.per_thresh);
++
++	pl_info_lnx->sysctls[8].procname = "trigger_interval";
+ 	pl_info_lnx->sysctls[8].mode = PKTLOG_PROCSYS_PERM;
+ 	pl_info_lnx->sysctls[8].proc_handler = proc_dointvec;
+-	pl_info_lnx->sysctls[8].data = &pl_info_lnx->info.tail_length;
+-	pl_info_lnx->sysctls[8].maxlen = sizeof(pl_info_lnx->info.tail_length);
+-
+-	pl_info_lnx->sysctls[9].procname = "thruput_thresh";
+-	pl_info_lnx->sysctls[9].mode = PKTLOG_PROCSYS_PERM;
+-	pl_info_lnx->sysctls[9].proc_handler = proc_dointvec;
+-	pl_info_lnx->sysctls[9].data = &pl_info_lnx->info.thruput_thresh;
+-	pl_info_lnx->sysctls[9].maxlen =
+-		sizeof(pl_info_lnx->info.thruput_thresh);
+-
+-	pl_info_lnx->sysctls[10].procname = "phyerr_thresh";
+-	pl_info_lnx->sysctls[10].mode = PKTLOG_PROCSYS_PERM;
+-	pl_info_lnx->sysctls[10].proc_handler = proc_dointvec;
+-	pl_info_lnx->sysctls[10].data = &pl_info_lnx->info.phyerr_thresh;
+-	pl_info_lnx->sysctls[10].maxlen =
+-		sizeof(pl_info_lnx->info.phyerr_thresh);
+-
+-	pl_info_lnx->sysctls[11].procname = "per_thresh";
+-	pl_info_lnx->sysctls[11].mode = PKTLOG_PROCSYS_PERM;
+-	pl_info_lnx->sysctls[11].proc_handler = proc_dointvec;
+-	pl_info_lnx->sysctls[11].data = &pl_info_lnx->info.per_thresh;
+-	pl_info_lnx->sysctls[11].maxlen = sizeof(pl_info_lnx->info.per_thresh);
+-
+-	pl_info_lnx->sysctls[12].procname = "trigger_interval";
+-	pl_info_lnx->sysctls[12].mode = PKTLOG_PROCSYS_PERM;
+-	pl_info_lnx->sysctls[12].proc_handler = proc_dointvec;
+-	pl_info_lnx->sysctls[12].data = &pl_info_lnx->info.trigger_interval;
+-	pl_info_lnx->sysctls[12].maxlen =
++	pl_info_lnx->sysctls[8].data = &pl_info_lnx->info.trigger_interval;
++	pl_info_lnx->sysctls[8].maxlen =
+ 		sizeof(pl_info_lnx->info.trigger_interval);
+-	/* [13] is NULL terminator */
+-
+-	/* and register everything */
+-	/* register_sysctl_table changed from 2.6.21 onwards */
+-	pl_info_lnx->sysctl_header =
+-		register_sysctl_table(pl_info_lnx->sysctls);
++
++	path = kasprintf(GFP_KERNEL, "%s/%s", PKTLOG_PROC_DIR, proc_name);
++	if (!path)
++		return -ENOMEM;
++
++	pl_info_lnx->sysctl_header = register_sysctl(path, pl_info_lnx->sysctls);
++	kfree(path);
+ 
+ 	if (!pl_info_lnx->sysctl_header) {
+ 		qdf_nofl_info("%s: failed to register sysctls!", proc_name);
+@@ -874,7 +865,7 @@
+ 	struct ath_pktlog_info *pl_info;
+ 	struct ath_pktlog_buf *log_buf;
+ 
+-	pl_info = PDE_DATA(file->f_path.dentry->d_inode);
++	pl_info = pde_data(file->f_path.dentry->d_inode);
+ 	if (!pl_info)
+ 		return 0;
+ 
+@@ -1017,7 +1008,7 @@
+ static ssize_t
+ pktlog_read(struct file *file, char *buf, size_t nbytes, loff_t *ppos)
+ {
+-	struct ath_pktlog_info *info = PDE_DATA(file->f_path.dentry->d_inode);
++	struct ath_pktlog_info *info = pde_data(file->f_path.dentry->d_inode);
+ 	struct qdf_op_sync *op_sync;
+ 	ssize_t err_size;
+ 
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/components/p2p/core/src/wlan_p2p_off_chan_tx.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/components/p2p/core/src/wlan_p2p_off_chan_tx.c
+@@ -3245,8 +3245,12 @@
+ 		  rx_mgmt->rx_rssi, rx_mgmt->buf);
+ 
+ 	if (rx_mgmt->frm_type == MGMT_ACTION_VENDOR_SPECIFIC) {
+-		p2p_get_frame_info(rx_mgmt->buf, rx_mgmt->frame_len,
+-				&frame_info);
++		if (rx_mgmt->frame_len < SRC_MAC_ADDR_OFFSET + QDF_MAC_ADDR_SIZE ||
++		    QDF_IS_STATUS_ERROR(p2p_get_frame_info(rx_mgmt->buf,
++							 rx_mgmt->frame_len, &frame_info))) {
++			qdf_mem_free(rx_mgmt);
++			return QDF_STATUS_E_INVAL;
++		}
+ 
+ 		/* update P2P connection status with rx frame info */
+ 		mac_from = &(rx_mgmt->buf[SRC_MAC_ADDR_OFFSET]);
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/components/p2p/dispatcher/inc/wlan_p2p_public_struct.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/components/p2p/dispatcher/inc/wlan_p2p_public_struct.h
+@@ -115,7 +115,7 @@
+ 	uint32_t vdev_id;
+ 	uint32_t frm_type;
+ 	uint32_t rx_rssi;
+-	uint8_t buf[1];
++	uint8_t buf[];
+ };
+ 
+ /**
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/components/pkt_capture/core/src/wlan_pkt_capture_mon_thread.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/components/pkt_capture/core/src/wlan_pkt_capture_mon_thread.c
+@@ -415,7 +415,7 @@
+ 		}
+ 	}
+ 	pkt_capture_debug("Exiting packet capture mon thread");
+-	complete_and_exit(&mon_ctx->mon_shutdown, 0);
++	kthread_complete_and_exit(&mon_ctx->mon_shutdown, 0);
+ 
+ 	return 0;
+ }
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/components/tdls/core/src/wlan_tdls_mgmt.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/components/tdls/core/src/wlan_tdls_mgmt.c
+@@ -109,6 +109,9 @@
+ 		   rx_mgmt->rx_freq, rx_mgmt->vdev_id, rx_mgmt->frm_type,
+ 		   rx_mgmt->rx_rssi, rx_mgmt->buf);
+ 
++	if (rx_mgmt->frame_len < TDLS_PUBLIC_ACTION_FRAME_OFFSET + 2)
++		return QDF_STATUS_E_INVAL;
++
+ 	if (rx_mgmt->buf[TDLS_PUBLIC_ACTION_FRAME_OFFSET + 1] ==
+ 						TDLS_PUBLIC_ACTION_DISC_RESP) {
+ 		mac = &rx_mgmt->buf[TDLS_80211_PEER_ADDR_OFFSET];
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/components/tdls/dispatcher/inc/wlan_tdls_public_structs.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/components/tdls/dispatcher/inc/wlan_tdls_public_structs.h
+@@ -571,7 +571,7 @@
+ 	uint32_t vdev_id;
+ 	uint32_t frm_type;
+ 	uint32_t rx_rssi;
+-	uint8_t buf[1];
++	uint8_t buf[];
+ };
+ 
+ /**
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/cds/src/cds_sched.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/cds/src/cds_sched.c
+@@ -862,7 +862,7 @@
+ 	}
+ 
+ 	cds_debug("Exiting CDS OL rx thread");
+-	complete_and_exit(&pSchedContext->ol_rx_shutdown, 0);
++	kthread_complete_and_exit(&pSchedContext->ol_rx_shutdown, 0);
+ 
+ 	return 0;
+ }
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/dp/txrx/ol_txrx_internal.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/dp/txrx/ol_txrx_internal.h
+@@ -67,7 +67,7 @@
+ 
+ #ifdef TXRX_PRINT_ENABLE
+ 
+-#include <stdarg.h>             /* va_list */
++#include <linux/stdarg.h>             /* va_list */
+ #include <qdf_types.h>          /* qdf_vprint */
+ 
+ #define ol_txrx_alert(params...) \
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/dp/txrx3.0/dp_rx_thread.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/dp/txrx3.0/dp_rx_thread.c
+@@ -741,7 +741,7 @@
+ {
+ 	/* Todo - optimize to use only one dummy netdev for all thread napis */
+ 	init_dummy_netdev(&rx_thread->netdev);
+-	netif_napi_add(&rx_thread->netdev, &rx_thread->napi,
++	netif_napi_add_weight(&rx_thread->netdev, &rx_thread->napi,
+ 		       dp_rx_tm_thread_napi_poll, 64);
+ 	napi_enable(&rx_thread->napi);
+ }
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/inc/wlan_hdd_main.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/inc/wlan_hdd_main.h
+@@ -2790,7 +2790,7 @@
+ void hdd_adapter_put(struct hdd_adapter *adapter);
+ 
+ struct hdd_adapter *hdd_get_adapter_by_macaddr(struct hdd_context *hdd_ctx,
+-					       tSirMacAddr mac_addr);
++					       const tSirMacAddr mac_addr);
+ 
+ /**
+  * hdd_get_adapter_home_channel() - return home channel of adapter
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_cfg80211.c
+@@ -18653,13 +18653,12 @@
+ 				 * a randomized MAC address of the
+ 				 * form 02:1A:11:Fx:xx:xx
+ 				 */
+-				get_random_bytes(&ndev->dev_addr[3], 3);
+-				ndev->dev_addr[0] = 0x02;
+-				ndev->dev_addr[1] = 0x1A;
+-				ndev->dev_addr[2] = 0x11;
+-				ndev->dev_addr[3] |= 0xF0;
+-				memcpy(adapter->mac_addr.bytes, ndev->dev_addr,
+-				       QDF_MAC_ADDR_SIZE);
++				u8 address[ETH_ALEN] = { 0x02, 0x1a, 0x11 };
++
++				get_random_bytes(address + 3, 3);
++				address[3] |= 0xf0;
++				eth_hw_addr_set(ndev, address);
++				ether_addr_copy(adapter->mac_addr.bytes, address);
+ 				pr_info("wlan: Generated HotSpot BSSID "
+ 					QDF_MAC_ADDR_FMT "\n",
+ 					QDF_MAC_ADDR_REF(ndev->dev_addr));
+@@ -23285,7 +23284,7 @@
+ 				       struct sk_buff *skb,
+ 				       bool unencrypted)
+ {
+-	return cfg80211_rx_control_port(dev, skb, unencrypted);
++	return cfg80211_rx_control_port(dev, skb, unencrypted, -1);
+ }
+ #endif
+ 
+@@ -23342,6 +23341,106 @@
+  * @key_mgmt_set_pmk = Set pmk key management
+  * @update_connect_params = Update connect params
+  */
++static int hdd_cfg80211_stop_ap_single_link(struct wiphy *wiphy,
++		struct net_device *dev, unsigned int link_id)
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wlan_hdd_cfg80211_stop_ap(wiphy, dev);
++}
++
++static int hdd_cfg80211_add_key_single_link(struct wiphy *wiphy,
++		struct net_device *dev, int link_id, u8 index, bool pairwise, const u8 *mac, struct key_params *params)
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wlan_hdd_cfg80211_add_key(wiphy, dev, index, pairwise, mac, params);
++}
++
++static int hdd_cfg80211_get_key_single_link(struct wiphy *wiphy,
++		struct net_device *dev, int link_id, u8 index, bool pairwise, const u8 *mac, void *cookie, void (*callback)(void *, struct key_params *))
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wlan_hdd_cfg80211_get_key(wiphy, dev, index, pairwise, mac, cookie, callback);
++}
++
++static int hdd_cfg80211_del_key_single_link(struct wiphy *wiphy,
++		struct net_device *dev, int link_id, u8 index, bool pairwise, const u8 *mac)
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wlan_hdd_cfg80211_del_key(wiphy, dev, index, pairwise, mac);
++}
++
++static int hdd_cfg80211_set_default_key_single_link(struct wiphy *wiphy,
++		struct net_device *dev, int link_id, u8 index, bool unicast, bool multicast)
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wlan_hdd_cfg80211_set_default_key(wiphy, dev, index, unicast, multicast);
++}
++
++static int hdd_cfg80211_set_default_mgmt_key_single_link(struct wiphy *wiphy,
++		struct net_device *dev, int link_id, u8 index)
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wlan_hdd_set_default_mgmt_key(wiphy, dev, index);
++}
++
++static int hdd_cfg80211_set_default_beacon_key_single_link(struct wiphy *wiphy,
++		struct net_device *dev, int link_id, u8 index)
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wlan_hdd_cfg80211_set_default_beacon_key(wiphy, dev, index);
++}
++
++#ifdef FEATURE_WLAN_TDLS
++static int hdd_cfg80211_tdls_mgmt_single_link(struct wiphy *wiphy,
++		struct net_device *dev, const u8 *peer, int link_id, u8 action, u8 dialog_token, u16 status_code, u32 peer_capability, bool initiator, const u8 *buf, size_t len)
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wlan_hdd_cfg80211_tdls_mgmt(wiphy, dev, peer, action, dialog_token, status_code, peer_capability, initiator, buf, len);
++}
++#endif
++
++#ifdef QCA_HT_2040_COEX
++static int hdd_cfg80211_set_ap_chanwidth_single_link(struct wiphy *wiphy,
++		struct net_device *dev, unsigned int link_id, struct cfg80211_chan_def *chandef)
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wlan_hdd_cfg80211_set_ap_channel_width(wiphy, dev, chandef);
++}
++#endif
++
++static int hdd_cfg80211_get_channel_single_link(struct wiphy *wiphy,
++		struct wireless_dev *wdev, unsigned int link_id, struct cfg80211_chan_def *chandef)
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wlan_hdd_cfg80211_get_channel(wiphy, wdev, chandef);
++}
++
++static int hdd_cfg80211_set_bitrate_mask_single_link(struct wiphy *wiphy,
++		struct net_device *dev, unsigned int link_id, const u8 *peer, const struct cfg80211_bitrate_mask *mask)
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wlan_hdd_cfg80211_set_bitrate_mask(wiphy, dev, peer, mask);
++}
++
++static int hdd_cfg80211_tx_control_port_single_link(struct wiphy *wiphy,
++		struct net_device *dev, const u8 *buf, size_t len, const u8 *dest, __be16 proto, bool unencrypted, int link_id, u64 *cookie)
++{
++	if (link_id > 0)
++		return -EOPNOTSUPP;
++	return wlan_hdd_cfg80211_tx_control_port(wiphy, dev, buf, len, dest, proto, unencrypted, cookie);
++}
++
+ static struct cfg80211_ops wlan_hdd_cfg80211_ops = {
+ 	.add_virtual_intf = wlan_hdd_add_virtual_intf,
+ 	.del_virtual_intf = wlan_hdd_del_virtual_intf,
+@@ -23349,12 +23448,12 @@
+ 	.change_station = wlan_hdd_change_station,
+ 	.start_ap = wlan_hdd_cfg80211_start_ap,
+ 	.change_beacon = wlan_hdd_cfg80211_change_beacon,
+-	.stop_ap = wlan_hdd_cfg80211_stop_ap,
++	.stop_ap = hdd_cfg80211_stop_ap_single_link,
+ 	.change_bss = wlan_hdd_cfg80211_change_bss,
+-	.add_key = wlan_hdd_cfg80211_add_key,
+-	.get_key = wlan_hdd_cfg80211_get_key,
+-	.del_key = wlan_hdd_cfg80211_del_key,
+-	.set_default_key = wlan_hdd_cfg80211_set_default_key,
++	.add_key = hdd_cfg80211_add_key_single_link,
++	.get_key = hdd_cfg80211_get_key_single_link,
++	.del_key = hdd_cfg80211_del_key_single_link,
++	.set_default_key = hdd_cfg80211_set_default_key_single_link,
+ 	.scan = wlan_hdd_cfg80211_scan,
+ 	.connect = wlan_hdd_cfg80211_connect,
+ 	.disconnect = wlan_hdd_cfg80211_disconnect,
+@@ -23365,10 +23464,10 @@
+ 	.cancel_remain_on_channel = wlan_hdd_cfg80211_cancel_remain_on_channel,
+ 	.mgmt_tx = wlan_hdd_mgmt_tx,
+ 	.mgmt_tx_cancel_wait = wlan_hdd_cfg80211_mgmt_tx_cancel_wait,
+-	.set_default_mgmt_key = wlan_hdd_set_default_mgmt_key,
++	.set_default_mgmt_key = hdd_cfg80211_set_default_mgmt_key_single_link,
+ #if defined (CFG80211_BIGTK_CONFIGURATION_SUPPORT) || \
+ 	    (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 7, 0))
+-	.set_default_beacon_key = wlan_hdd_cfg80211_set_default_beacon_key,
++	.set_default_beacon_key = hdd_cfg80211_set_default_beacon_key_single_link,
+ #endif
+ 	.set_txq_params = wlan_hdd_set_txq_params,
+ 	.dump_station = wlan_hdd_cfg80211_dump_station,
+@@ -23387,7 +23486,7 @@
+ 	.update_owe_info = wlan_hdd_cfg80211_update_owe_info,
+ #endif
+ #ifdef FEATURE_WLAN_TDLS
+-	.tdls_mgmt = wlan_hdd_cfg80211_tdls_mgmt,
++	.tdls_mgmt = hdd_cfg80211_tdls_mgmt_single_link,
+ 	.tdls_oper = wlan_hdd_cfg80211_tdls_oper,
+ #endif
+ #ifdef WLAN_FEATURE_GTK_OFFLOAD
+@@ -23404,7 +23503,7 @@
+ 	.testmode_cmd = wlan_hdd_cfg80211_testmode,
+ #endif
+ #ifdef QCA_HT_2040_COEX
+-	.set_ap_chanwidth = wlan_hdd_cfg80211_set_ap_channel_width,
++	.set_ap_chanwidth = hdd_cfg80211_set_ap_chanwidth_single_link,
+ #endif
+ 	.dump_survey = wlan_hdd_cfg80211_dump_survey,
+ #ifdef CHANNEL_SWITCH_SUPPORTED
+@@ -23436,7 +23535,7 @@
+ #endif
+ 	.set_antenna = wlan_hdd_cfg80211_set_chainmask,
+ 	.get_antenna = wlan_hdd_cfg80211_get_chainmask,
+-	.get_channel = wlan_hdd_cfg80211_get_channel,
+-	.set_bitrate_mask = wlan_hdd_cfg80211_set_bitrate_mask,
+-	.tx_control_port = wlan_hdd_cfg80211_tx_control_port,
++	.get_channel = hdd_cfg80211_get_channel_single_link,
++	.set_bitrate_mask = hdd_cfg80211_set_bitrate_mask_single_link,
++	.tx_control_port = hdd_cfg80211_tx_control_port_single_link,
+ };
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_hostapd.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_hostapd.c
+@@ -770,7 +770,7 @@
+ 		  dev->name);
+ 	hdd_update_dynamic_mac(hdd_ctx, &adapter->mac_addr, &mac_addr);
+ 	memcpy(&adapter->mac_addr, psta_mac_addr->sa_data, ETH_ALEN);
+-	memcpy(dev->dev_addr, psta_mac_addr->sa_data, ETH_ALEN);
++	eth_hw_addr_set(dev, psta_mac_addr->sa_data);
+ 	hdd_exit();
+ 	return 0;
+ }
+@@ -987,7 +987,7 @@
+ 	hdd_debug("notify: chan:%d width:%d freq1:%d freq2:%d",
+ 		  chandef.chan->center_freq, chandef.width,
+ 		  chandef.center_freq1, chandef.center_freq2);
+-	cfg80211_ch_switch_notify(dev, &chandef);
++	cfg80211_ch_switch_notify(dev, &chandef, 0, 0);
+ 
+ 	return QDF_STATUS_SUCCESS;
+ }
+@@ -2068,7 +2068,7 @@
+ 					adapter->device_mode,
+ 					adapter->vdev_id,
+ 					WLAN_IPA_AP_CONNECT,
+-					adapter->dev->dev_addr,
++					adapter->mac_addr.bytes,
+ 					WLAN_REG_IS_24GHZ_CH_FREQ(
+ 						ap_ctx->operating_chan_freq));
+ 			if (status)
+@@ -3595,7 +3595,7 @@
+ 	.ndo_tx_timeout = hdd_softap_tx_timeout,
+ 	.ndo_get_stats = hdd_get_stats,
+ 	.ndo_set_mac_address = hdd_hostapd_set_mac_address,
+-	.ndo_do_ioctl = hdd_ioctl,
++	.ndo_siocdevprivate = hdd_ioctl,
+ 	.ndo_change_mtu = hdd_hostapd_change_mtu,
+ 	.ndo_select_queue = hdd_select_queue,
+ };
+@@ -3906,7 +3906,7 @@
+ 	dev->mtu = HDD_DEFAULT_MTU;
+ 	dev->tx_queue_len = HDD_NETDEV_TX_QUEUE_LEN;
+ 
+-	qdf_mem_copy(dev->dev_addr, mac_addr, sizeof(tSirMacAddr));
++	eth_hw_addr_set(dev, mac_addr);
+ 	qdf_mem_copy(adapter->mac_addr.bytes, mac_addr, sizeof(tSirMacAddr));
+ 
+ 	adapter->offloads_configured = false;
+@@ -6942,9 +6942,9 @@
+ 			goto err_start_bss;
+ 		}
+ 
+-		if (wdev->chandef.chan->center_freq !=
++		if (wdev->links[0].ap.chandef.chan->center_freq !=
+ 				params->chandef.chan->center_freq)
+-			params->chandef = wdev->chandef;
++			params->chandef = wdev->links[0].ap.chandef;
+ 		/*
+ 		 * If Do_Not_Break_Stream enabled send avoid channel list
+ 		 * to application.
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_ipa.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_ipa.c
+@@ -383,7 +383,7 @@
+ 	if (qdf_ipa_get_lan_rx_napi())
+ 		result = netif_receive_skb(skb);
+ 	else
+-		result = netif_rx_ni(skb);
++		result = netif_rx(skb);
+ 	return result;
+ }
+ #else
+@@ -391,7 +391,7 @@
+ {
+ 	int result;
+ 
+-	result = netif_rx_ni(skb);
++	result = netif_rx(skb);
+ 	return result;
+ }
+ #endif
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_main.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_main.c
+@@ -5328,7 +5328,7 @@
+ 		hdd_update_dynamic_mac(hdd_ctx, &adapter->mac_addr, &mac_addr);
+ 
+ 	memcpy(&adapter->mac_addr, psta_mac_addr->sa_data, ETH_ALEN);
+-	memcpy(dev->dev_addr, psta_mac_addr->sa_data, ETH_ALEN);
++	eth_hw_addr_set(dev, psta_mac_addr->sa_data);
+ 
+ 	hdd_exit();
+ 	return qdf_ret_status;
+@@ -5804,7 +5804,7 @@
+ 	.ndo_set_features = hdd_set_features,
+ 	.ndo_tx_timeout = hdd_tx_timeout,
+ 	.ndo_get_stats = hdd_get_stats,
+-	.ndo_do_ioctl = hdd_ioctl,
++	.ndo_siocdevprivate = hdd_ioctl,
+ 	.ndo_set_mac_address = hdd_set_mac_address,
+ 	.ndo_select_queue = hdd_select_queue,
+ 	.ndo_set_rx_mode = hdd_set_multicast_list,
+@@ -5955,7 +5955,7 @@
+ 	/* Init the net_device structure */
+ 	strlcpy(dev->name, name, IFNAMSIZ);
+ 
+-	qdf_mem_copy(dev->dev_addr, mac_addr, sizeof(tSirMacAddr));
++	eth_hw_addr_set(dev, mac_addr);
+ 	qdf_mem_copy(adapter->mac_addr.bytes, mac_addr, sizeof(tSirMacAddr));
+ 	qdf_mem_copy(adapter->mld_addr.bytes, mac_addr, sizeof(tSirMacAddr));
+ 	dev->watchdog_timeo = HDD_TX_TIMEOUT;
+@@ -8946,7 +8946,7 @@
+ }
+ 
+ struct hdd_adapter *hdd_get_adapter_by_macaddr(struct hdd_context *hdd_ctx,
+-					       tSirMacAddr mac_addr)
++					       const tSirMacAddr mac_addr)
+ {
+ 	struct hdd_adapter *adapter, *next_adapter = NULL;
+ 	wlan_net_dev_ref_dbgid dbgid = NET_DEV_HOLD_GET_ADAPTER_BY_MACADDR;
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_mdns_offload.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_mdns_offload.c
+@@ -66,7 +66,7 @@
+ 	len = nla_len(tb[MDNS_FQDN]);
+ 	mdns_info->fqdn_len = len;
+ 	mdns_info->fqdn_type = MDNS_FQDN_TYPE_GENERAL;
+-	nla_strlcpy(mdns_info->fqdn_data, tb[MDNS_FQDN],
++	nla_strscpy(mdns_info->fqdn_data, tb[MDNS_FQDN],
+ 		    sizeof(mdns_info->fqdn_data));
+ 
+ 	/* Configure mDNS Answer Payload*/
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_memdump.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_memdump.c
+@@ -51,7 +51,7 @@
+ {
+ 	void *hdd_ctx;
+ 
+-	hdd_ctx = PDE_DATA(file_inode(file));
++	hdd_ctx = pde_data(file_inode(file));
+ 	return hdd_ctx;
+ }
+ 
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_rx_monitor.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_rx_monitor.c
+@@ -78,7 +78,7 @@
+ 			 * This is the last packet on the chain
+ 			 * Scheduling rx sirq
+ 			 */
+-			rxstat = netif_rx_ni(skb);
++			rxstat = netif_rx(skb);
+ 		}
+ 
+ 		if (NET_RX_SUCCESS == rxstat)
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_scan.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_scan.c
+@@ -855,7 +855,7 @@
+ 		return 0;
+ 
+ 	if (!(wiphy->features & NL80211_FEATURE_SCAN_RANDOM_MAC_ADDR) ||
+-	    (wdev->current_bss)) {
++	    (wdev->connected)) {
+ 		hdd_err("SCAN RANDOMIZATION not supported");
+ 		return -EOPNOTSUPP;
+ 	}
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_softap_tx_rx.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_softap_tx_rx.c
+@@ -1521,7 +1521,7 @@
+ 				      adapter->device_mode,
+ 				      adapter->vdev_id,
+ 				      WLAN_IPA_AP_DISCONNECT,
+-				      adapter->dev->dev_addr,
++				      adapter->mac_addr.bytes,
+ 				      false) != QDF_STATUS_SUCCESS)
+ 			hdd_err("WLAN_AP_DISCONNECT event failed");
+ 	}
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_tx_rx.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_tx_rx.c
+@@ -1594,7 +1594,7 @@
+ 			 * This is the last packet on the chain
+ 			 * Scheduling rx sirq
+ 			 */
+-			rxstat = netif_rx_ni(skb);
++			rxstat = netif_rx(skb);
+ 		}
+ 
+ 		if (NET_RX_SUCCESS == rxstat)
+@@ -1730,13 +1730,7 @@
+  * check gro_result returned from napi_gro_receive to determine
+  * is extra GRO flush still necessary.
+  */
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
+-#define HDD_IS_EXTRA_GRO_FLUSH_NECESSARY(_gro_ret) \
+-	((_gro_ret) != GRO_DROP)
+-#else
+-#define HDD_IS_EXTRA_GRO_FLUSH_NECESSARY(_gro_ret) \
+-	((_gro_ret) != GRO_DROP && (_gro_ret) != GRO_NORMAL)
+-#endif
++
+ 
+ #ifdef WLAN_FEATURE_DYNAMIC_RX_AGGREGATION
+ /**
+@@ -1756,9 +1750,7 @@
+ 					struct napi_struct *napi_to_use,
+ 					struct sk_buff *skb)
+ {
+-	QDF_STATUS status = QDF_STATUS_SUCCESS;
+ 	struct hdd_context *hdd_ctx = adapter->hdd_ctx;
+-	gro_result_t gro_ret;
+ 	uint32_t rx_aggregation;
+ 	uint8_t rx_ctx_id = QDF_NBUF_CB_RX_CTX_ID(skb);
+ 	int32_t gro_disallowed;
+@@ -1769,16 +1761,14 @@
+ 	skb_set_hash(skb, QDF_NBUF_CB_RX_FLOW_ID(skb), PKT_HASH_TYPE_L4);
+ 
+ 	local_bh_disable();
+-	gro_ret = napi_gro_receive(napi_to_use, skb);
++	napi_gro_receive(napi_to_use, skb);
+ 
+ 	if (hdd_get_current_throughput_level(hdd_ctx) == PLD_BUS_WIDTH_IDLE ||
+ 	    !rx_aggregation || gro_disallowed) {
+-		if (HDD_IS_EXTRA_GRO_FLUSH_NECESSARY(gro_ret)) {
+-			adapter->hdd_stats.tx_rx_stats.
+-					rx_gro_low_tput_flush++;
+-			dp_rx_napi_gro_flush(napi_to_use,
+-					     DP_RX_GRO_NORMAL_FLUSH);
+-		}
++		adapter->hdd_stats.tx_rx_stats.
++				rx_gro_low_tput_flush++;
++		dp_rx_napi_gro_flush(napi_to_use,
++				     DP_RX_GRO_NORMAL_FLUSH);
+ 		if (!rx_aggregation)
+ 			hdd_ctx->dp_agg_param.gro_force_flush[rx_ctx_id] = 1;
+ 		if (gro_disallowed)
+@@ -1786,10 +1776,7 @@
+ 	}
+ 	local_bh_enable();
+ 
+-	if (gro_ret == GRO_DROP)
+-		status = QDF_STATUS_E_GRO_DROP;
+-
+-	return status;
++	return QDF_STATUS_SUCCESS;
+ }
+ 
+ #else /* WLAN_FEATURE_DYNAMIC_RX_AGGREGATION */
+@@ -1811,28 +1798,21 @@
+ 					struct napi_struct *napi_to_use,
+ 					struct sk_buff *skb)
+ {
+-	QDF_STATUS status = QDF_STATUS_SUCCESS;
+ 	struct hdd_context *hdd_ctx = adapter->hdd_ctx;
+-	gro_result_t gro_ret;
+ 
+ 	skb_set_hash(skb, QDF_NBUF_CB_RX_FLOW_ID(skb), PKT_HASH_TYPE_L4);
+ 
+ 	local_bh_disable();
+-	gro_ret = napi_gro_receive(napi_to_use, skb);
++	napi_gro_receive(napi_to_use, skb);
+ 
+ 	if (hdd_get_current_throughput_level(hdd_ctx) == PLD_BUS_WIDTH_IDLE) {
+-		if (HDD_IS_EXTRA_GRO_FLUSH_NECESSARY(gro_ret)) {
+-			adapter->hdd_stats.tx_rx_stats.rx_gro_low_tput_flush++;
+-			dp_rx_napi_gro_flush(napi_to_use,
+-					     DP_RX_GRO_NORMAL_FLUSH);
+-		}
++		adapter->hdd_stats.tx_rx_stats.rx_gro_low_tput_flush++;
++		dp_rx_napi_gro_flush(napi_to_use,
++				     DP_RX_GRO_NORMAL_FLUSH);
+ 	}
+ 	local_bh_enable();
+ 
+-	if (gro_ret == GRO_DROP)
+-		status = QDF_STATUS_E_GRO_DROP;
+-
+-	return status;
++	return QDF_STATUS_SUCCESS;
+ }
+ #endif /* WLAN_FEATURE_DYNAMIC_RX_AGGREGATION */
+ 
+@@ -2213,7 +2193,7 @@
+ 
+ 	adapter->hdd_stats.tx_rx_stats.rx_non_aggregated++;
+ 	hdd_ctx->no_rx_offload_pkt_cnt++;
+-	netif_status = netif_rx_ni(skb);
++	netif_status = netif_rx(skb);
+ 
+ 	if (netif_status == NET_RX_SUCCESS)
+ 		status = QDF_STATUS_SUCCESS;
+@@ -2319,10 +2299,10 @@
+ 		 * Frames before peer is registered to avoid contention with
+ 		 * NAPI softirq.
+ 		 * Refer fix:
+-		 * qcacld-3.0: Do netif_rx_ni() for frames received before
++		 * qcacld-3.0: Do netif_rx() for frames received before
+ 		 * peer assoc
+ 		 */
+-		netif_status = netif_rx_ni(skb);
++		netif_status = netif_rx(skb);
+ 	} else { /* NAPI Context */
+ 		netif_status = netif_receive_skb(skb);
+ 	}
+@@ -2378,10 +2358,10 @@
+ 		 * Frames before peer is registered to avoid contention with
+ 		 * NAPI softirq.
+ 		 * Refer fix:
+-		 * qcacld-3.0: Do netif_rx_ni() for frames received before
++		 * qcacld-3.0: Do netif_rx() for frames received before
+ 		 * peer assoc
+ 		 */
+-		netif_status = netif_rx_ni(skb);
++		netif_status = netif_rx(skb);
+ 	} else { /* NAPI Context */
+ 		netif_status = netif_receive_skb(skb);
+ 	}
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_wext.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_wext.c
+@@ -8576,7 +8576,7 @@
+ 		return ret;
+ 
+ 	vdev = wlan_objmgr_get_vdev_by_macaddr_from_pdev(hdd_ctx->pdev,
+-							 dev->dev_addr,
++							 adapter->mac_addr.bytes,
+ 							 WLAN_OSIF_SCAN_ID);
+ 	if (!vdev) {
+ 		hdd_err("vdev object is NULL");
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/mac/src/include/parser_api.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/mac/src/include/parser_api.h
+@@ -29,7 +29,7 @@
+ #ifndef __PARSE_H__
+ #define __PARSE_H__
+ 
+-#include <stdarg.h>
++#include <linux/stdarg.h>
+ #include "sir_mac_prop_exts.h"
+ #include "dot11f.h"
+ #include "lim_ft_defs.h"
+@@ -1107,7 +1107,7 @@
+ 				struct pe_session *pe_session);
+ 
+ void populate_mdie(struct mac_context *mac, tDot11fIEMobilityDomain *pDot11f,
+-		   uint8_t mdie[]);
++		   uint8_t mdie[SIR_MDIE_SIZE]);
+ 
+ #ifdef WLAN_FEATURE_FILS_SK
+ /**
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/mac/src/include/utils_api.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/mac/src/include/utils_api.h
+@@ -19,7 +19,7 @@
+ #ifndef __UTILSAPI_H
+ #define __UTILSAPI_H
+ 
+-#include <stdarg.h>
++#include <linux/stdarg.h>
+ #include <sir_common.h>
+ #include "ani_global.h"
+ #include "sys_wrapper.h"
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/mac/src/sys/legacy/src/utils/inc/utils_parser.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/mac/src/sys/legacy/src/utils/inc/utils_parser.h
+@@ -30,7 +30,7 @@
+ #ifndef __UTILS_PARSE_H__
+ #define __UTILS_PARSE_H__
+ 
+-#include <stdarg.h>
++#include <linux/stdarg.h>
+ #include "sir_api.h"
+ #include "dot11f.h"
+ #include "utils_api.h"
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/os_if/tdls/src/wlan_cfg80211_tdls.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/os_if/tdls/src/wlan_cfg80211_tdls.c
+@@ -243,12 +243,12 @@
+ wlan_cfg80211_tdls_extract_6ghz_params(struct tdls_update_peer_params *req_info,
+ 				       struct station_parameters *params)
+ {
+-	if (!params->he_6ghz_capa) {
++	if (!params->link_sta_params.he_6ghz_capa) {
+ 		osif_debug("6 Ghz he_capa not present");
+ 		return;
+ 	}
+ 
+-	qdf_mem_copy(&req_info->he_6ghz_cap, params->he_6ghz_capa,
++	qdf_mem_copy(&req_info->he_6ghz_cap, params->link_sta_params.he_6ghz_capa,
+ 		     sizeof(req_info->he_6ghz_cap));
+ }
+ #else
+@@ -264,22 +264,22 @@
+ wlan_cfg80211_tdls_extract_he_params(struct tdls_update_peer_params *req_info,
+ 				     struct station_parameters *params)
+ {
+-	if (params->he_capa_len < MIN_TDLS_HE_CAP_LEN) {
++	if (params->link_sta_params.he_capa_len < MIN_TDLS_HE_CAP_LEN) {
+ 		osif_debug("he_capa_len %d less than MIN_TDLS_HE_CAP_LEN",
+-			   params->he_capa_len);
++			   params->link_sta_params.he_capa_len);
+ 		return;
+ 	}
+ 
+-	if (!params->he_capa) {
++	if (!params->link_sta_params.he_capa) {
+ 		osif_debug("he_capa not present");
+ 		return;
+ 	}
+ 
+-	req_info->he_cap_len = params->he_capa_len;
++	req_info->he_cap_len = params->link_sta_params.he_capa_len;
+ 	if (req_info->he_cap_len > MAX_TDLS_HE_CAP_LEN)
+ 		req_info->he_cap_len = MAX_TDLS_HE_CAP_LEN;
+ 
+-	qdf_mem_copy(&req_info->he_cap, params->he_capa,
++	qdf_mem_copy(&req_info->he_cap, params->link_sta_params.he_capa,
+ 		     req_info->he_cap_len);
+ 
+ 	wlan_cfg80211_tdls_extract_6ghz_params(req_info, params);
+@@ -334,13 +334,13 @@
+ 		qdf_mem_copy(req_info->extn_capability, params->ext_capab,
+ 			     sizeof(req_info->extn_capability));
+ 
+-	if (params->ht_capa) {
++	if (params->link_sta_params.ht_capa) {
+ 		req_info->htcap_present = 1;
+-		qdf_mem_copy(&req_info->ht_cap, params->ht_capa,
++		qdf_mem_copy(&req_info->ht_cap, params->link_sta_params.ht_capa,
+ 			     sizeof(struct htcap_cmn_ie));
+ 	}
+ 
+-	req_info->supported_rates_len = params->supported_rates_len;
++	req_info->supported_rates_len = params->link_sta_params.supported_rates_len;
+ 
+ 	/* Note : The Maximum sizeof supported_rates sent by the Supplicant is
+ 	 * 32. The supported_rates array , for all the structures propogating
+@@ -355,7 +355,7 @@
+ 
+ 	if (req_info->supported_rates_len) {
+ 		qdf_mem_copy(req_info->supported_rates,
+-			     params->supported_rates,
++			     params->link_sta_params.supported_rates,
+ 			     req_info->supported_rates_len);
+ 		osif_debug("Supported Rates with Length %d",
+ 			   req_info->supported_rates_len);
+@@ -365,13 +365,13 @@
+ 				   req_info->supported_rates[i]);
+ 	}
+ 
+-	if (params->vht_capa) {
++	if (params->link_sta_params.vht_capa) {
+ 		req_info->vhtcap_present = 1;
+-		qdf_mem_copy(&req_info->vht_cap, params->vht_capa,
++		qdf_mem_copy(&req_info->vht_cap, params->link_sta_params.vht_capa,
+ 			     sizeof(struct vhtcap));
+ 	}
+ 
+-	if (params->ht_capa || params->vht_capa ||
++	if (params->link_sta_params.ht_capa || params->link_sta_params.vht_capa ||
+ 	    (params->sta_flags_set & BIT(NL80211_STA_FLAG_WME)))
+ 		req_info->is_qos_wmm_sta = true;
+ 	if (params->sta_flags_set & BIT(NL80211_STA_FLAG_MFP)) {
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/uapi/linux/dbglog_common.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/uapi/linux/dbglog_common.h
+@@ -92,7 +92,7 @@
+ 	unsigned int word0;             /* type, length */
+ 	unsigned int target_time;
+ 	unsigned int code;              /* Diag log or event Code */
+-	uint8_t payload[0];
++	uint8_t payload[];
+ };
+ 
+ struct dbglog_slot {
+@@ -101,7 +101,7 @@
+ 	unsigned int length;
+ 	unsigned int dropped;
+ 	/* max ATH6KL_FWLOG_PAYLOAD_SIZE bytes */
+-	uint8_t payload[0];
++	uint8_t payload[];
+ } __packed;
+ 
+ typedef struct event_report_s {
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/mac/inc/sir_api.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/mac/inc/sir_api.h
+@@ -2168,7 +2168,7 @@
+ 	uint8_t vht_24_en;
+ 	bool he_en;
+ 	bool eht_en;
+-	tSirUpdateChanParam chanParam[1];
++	tSirUpdateChanParam chanParam[];
+ } tSirUpdateChanList, *tpSirUpdateChanList;
+ 
+ typedef enum eSirAddonPsReq {
+@@ -3139,7 +3139,7 @@
+ 		uint32_t power_saving;
+ 		uint32_t num_rate;
+ 	};
+-	struct wifi_rate_stat rate_stats[0];
++	struct wifi_rate_stat rate_stats[];
+ };
+ 
+ /**
+@@ -3179,7 +3179,7 @@
+  */
+ struct wifi_peer_stat {
+ 	uint32_t num_peers;
+-	struct wifi_peer_info peer_info[0];
++	uint8_t peer_info[] __aligned(__alignof__(struct wifi_peer_info));
+ };
+ 
+ /* wifi statistics bitmap  for getting statistics */
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/sme/src/csr/csr_api_roam.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/sme/src/csr/csr_api_roam.c
+@@ -195,8 +195,6 @@
+ 
+ static void csr_init_operating_classes(struct mac_context *mac);
+ 
+-static void csr_add_len_of_social_channels(struct mac_context *mac,
+-		uint8_t *num_chan);
+ static void csr_add_social_channels(struct mac_context *mac,
+ 		tSirUpdateChanList *chan_list, struct csr_scanstruct *pScan,
+ 		uint8_t *num_chan);
+@@ -460,10 +458,9 @@
+ 	uint8_t num_greedy_chan = 0;
+ 	uint8_t num_non_greedy_chan = 0;
+ 	uint8_t match_found = false;
+-	uint32_t buf_size;
+-
+-	buf_size = sizeof(tSirUpdateChanList) +
+-		(sizeof(tSirUpdateChanParam) * num_channel);
++	size_t buf_size;
++
++	buf_size = struct_size(chan_list, chanParam, num_channel);
+ 	chan_list_greedy = qdf_mem_malloc(buf_size);
+ 	chan_list_non_greedy = qdf_mem_malloc(buf_size);
+ 	if (!chan_list_greedy || !chan_list_non_greedy)
+@@ -585,26 +582,6 @@
+ #endif
+ 
+ #ifdef WLAN_ENABLE_SOCIAL_CHANNELS_5G_ONLY
+-static void csr_add_len_of_social_channels(struct mac_context *mac,
+-		uint8_t *num_chan)
+-{
+-	uint8_t i;
+-	uint8_t no_chan = *num_chan;
+-
+-	sme_debug("add len of social channels, before adding - num_chan:%hu",
+-			*num_chan);
+-	if (CSR_IS_5G_BAND_ONLY(mac)) {
+-		for (i = 0; i < MAX_SOCIAL_CHANNELS; i++) {
+-			if (wlan_reg_get_channel_state_for_freq(
+-				mac->pdev, social_channel_freq[i]) ==
+-					CHANNEL_STATE_ENABLE)
+-				no_chan++;
+-		}
+-	}
+-	*num_chan = no_chan;
+-	sme_debug("after adding - num_chan:%hu", *num_chan);
+-}
+-
+ static void csr_add_social_channels(struct mac_context *mac,
+ 		tSirUpdateChanList *chan_list, struct csr_scanstruct *pScan,
+ 		uint8_t *num_chan)
+@@ -615,7 +592,7 @@
+ 	sme_debug("add social channels chan_list %pK, num_chan %hu", chan_list,
+ 			*num_chan);
+ 	if (CSR_IS_5G_BAND_ONLY(mac)) {
+-		for (i = 0; i < MAX_SOCIAL_CHANNELS; i++) {
++		for (i = 0; i < MAX_SOCIAL_CHANNELS && no_chan < NUM_CHANNELS; i++) {
+ 			if (wlan_reg_get_channel_state_for_freq(
+ 					mac->pdev, social_channel_freq[i]) !=
+ 					CHANNEL_STATE_ENABLE)
+@@ -638,11 +615,6 @@
+ 	*num_chan = no_chan;
+ }
+ #else
+-static void csr_add_len_of_social_channels(struct mac_context *mac,
+-		uint8_t *num_chan)
+-{
+-	sme_debug("skip adding len of social channels");
+-}
+ static void csr_add_social_channels(struct mac_context *mac,
+ 		tSirUpdateChanList *chan_list, struct csr_scanstruct *pScan,
+ 		uint8_t *num_chan)
+@@ -686,9 +658,9 @@
+ {
+ 	tSirUpdateChanList *pChanList;
+ 	struct csr_scanstruct *pScan = &mac->scan;
+-	uint8_t numChan = pScan->base_channels.numChannels;
++	uint8_t base_channels = READ_ONCE(pScan->base_channels.numChannels);
+ 	uint8_t num_channel = 0;
+-	uint32_t bufLen;
++	size_t bufLen;
+ 	struct scheduler_msg msg = {0};
+ 	uint8_t i;
+ 	uint8_t channel_state;
+@@ -735,10 +707,13 @@
+ 		    &unsafe_chan_cnt,
+ 		    sizeof(unsafe_chan));
+ 
+-	csr_add_len_of_social_channels(mac, &numChan);
+-
+-	bufLen = sizeof(tSirUpdateChanList) +
+-		 (sizeof(tSirUpdateChanParam) * (numChan));
++	if (base_channels > ARRAY_SIZE(pScan->base_channels.channel_freq_list) ||
++	    base_channels > NUM_CHANNELS)
++		return QDF_STATUS_E_INVAL;
++
++	unsafe_chan_cnt = min_t(uint16_t, unsafe_chan_cnt, ARRAY_SIZE(unsafe_chan));
++	bufLen = struct_size(pChanList, chanParam,
++			     base_channels + MAX_SOCIAL_CHANNELS);
+ 
+ 	csr_init_operating_classes(mac);
+ 	pChanList = qdf_mem_malloc(bufLen);
+@@ -752,7 +727,7 @@
+ 	if (is_10mhz_enabled)
+ 		sme_nofl_debug("half_rate enabled");
+ 
+-	for (i = 0; i < pScan->base_channels.numChannels; i++) {
++	for (i = 0; i < base_channels; i++) {
+ 		if (QDF_STATUS_SUCCESS !=
+ 			csr_emu_chan_req(pScan->base_channels.channel_freq_list[i]))
+ 			continue;
+--- a/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/wmi/inc/wmi_unified_param.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qca-wifi-host-cmn/wmi/inc/wmi_unified_param.h
+@@ -1160,14 +1160,14 @@
+  * @nallchans: nall chans
+  * @append: append to existing chan list
+  * @max_bw_support_present: max BW support present
+- * @ch_param: pointer to channel_paramw
++ * @ch_param: channel parameters
+  */
+ struct scan_chan_list_params {
+ 	uint32_t pdev_id;
+ 	uint16_t nallchans;
+ 	bool append;
+ 	bool max_bw_support_present;
+-	struct channel_param ch_param[1];
++	struct channel_param ch_param[];
+ };
+ 
+ #ifdef QCA_SUPPORT_AGILE_DFS
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/wma/src/wma_scan_roam.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/wma/src/wma_scan_roam.c
+@@ -154,13 +154,16 @@
+ {
+ 	tp_wma_handle wma_handle = (tp_wma_handle) handle;
+ 	QDF_STATUS qdf_status = QDF_STATUS_SUCCESS;
+-	int i, len;
++	int i;
++	size_t len;
+ 	struct scan_chan_list_params *scan_ch_param;
+ 	struct channel_param *chan_p;
+ 	struct ch_params ch_params;
+ 
+-	len = sizeof(struct channel_param) * chan_list->numChan +
+-		offsetof(struct scan_chan_list_params, ch_param[0]);
++	if (chan_list->numChan > ARRAY_SIZE(wma_handle->saved_chan.ch_freq_list))
++		return QDF_STATUS_E_INVAL;
++
++	len = struct_size(scan_ch_param, ch_param, chan_list->numChan);
+ 	scan_ch_param = qdf_mem_malloc(len);
+ 	if (!scan_ch_param)
+ 		return QDF_STATUS_E_NOMEM;
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_stats.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_stats.c
+@@ -983,9 +983,8 @@
+ 			}
+ 
+ 			peer_info = (struct wifi_peer_info *)
+-				((uint8_t *)peer_stat->peer_info +
+-				 (i * sizeof(struct wifi_peer_info)) +
+-				 (num_rate * sizeof(struct wifi_rate_stat)));
++				((uint8_t *)peer_info +
++				 struct_size(peer_info, rate_stats, num_rate));
+ 			nla_nest_end(vendor_event, peers);
+ 		}
+ 		nla_nest_end(vendor_event, peer_nest);
+@@ -2549,7 +2548,7 @@
+ 	}
+ 
+ 	for (i = 0; i < peer_num; i++) {
+-		wifi_peer_info = &data->peer_info[i];
++		wifi_peer_info = (struct wifi_peer_info *)data->peer_info + i;
+ 		peers = nla_nest_start(vendor_event, i);
+ 
+ 		if (!peers) {
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_debugfs_llstat.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_debugfs_llstat.c
+@@ -178,7 +178,7 @@
+ 			"\n\n===LL_STATS_PEER_ALL : num_peers %u===",
+ 			peer_stat->num_peers);
+ 
+-	peer_info = peer_stat->peer_info;
++	peer_info = (struct wifi_peer_info *)peer_stat->peer_info;
+ 	for (i = 1; i <= peer_stat->num_peers; i++) {
+ 		buffer += len;
+ 		ll_stats.len += len;
+@@ -205,10 +205,9 @@
+ 				rate_stat->retries, rate_stat->retries_short,
+ 				rate_stat->retries_long);
+ 		}
+-		peer_info = (struct wifi_peer_info *) ((uint8_t *)
+-				peer_stat->peer_info + (i *
+-				sizeof(struct wifi_peer_info)) +
+-				(num_rate * sizeof(struct wifi_rate_stat)));
++		peer_info = (struct wifi_peer_info *)
++			((uint8_t *)peer_info +
++			 struct_size(peer_info, rate_stats, num_rate));
+ 	}
+ 	ll_stats.len += len;
+ 	mutex_unlock(&llstats_mutex);
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_ioctl.h
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_ioctl.h
+@@ -25,7 +25,8 @@
+ 
+ extern struct sock *cesium_nl_srv_sock;
+ 
+-int hdd_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd);
++int hdd_ioctl(struct net_device *dev, struct ifreq *ifr,
++	      void __user *data, int cmd);
+ int wlan_hdd_set_mc_rate(struct hdd_adapter *adapter, int target_rate);
+ 
+ /**
+--- a/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_ioctl.c
++++ b/drivers/net/wireless/qualcomm/qca6490/qcacld-3.0/core/hdd/src/wlan_hdd_ioctl.c
+@@ -7037,7 +7037,7 @@
+ }
+ 
+ #ifdef CONFIG_COMPAT
+-static int hdd_driver_compat_ioctl(struct hdd_adapter *adapter, struct ifreq *ifr)
++static int hdd_driver_compat_ioctl(struct hdd_adapter *adapter, void __user *data)
+ {
+ 	struct {
+ 		compat_uptr_t buf;
+@@ -7048,10 +7048,10 @@
+ 	int ret = 0;
+ 
+ 	/*
+-	 * Note that adapter and ifr have already been verified by caller,
++	 * The adapter and user pointer have been checked by the caller,
+ 	 * and HDD context has also been validated
+ 	 */
+-	if (copy_from_user(&compat_priv_data, ifr->ifr_data,
++	if (copy_from_user(&compat_priv_data, data,
+ 			   sizeof(compat_priv_data))) {
+ 		ret = -EFAULT;
+ 		goto exit;
+@@ -7064,23 +7064,23 @@
+ 	return ret;
+ }
+ #else /* CONFIG_COMPAT */
+-static int hdd_driver_compat_ioctl(struct hdd_adapter *adapter, struct ifreq *ifr)
++static int hdd_driver_compat_ioctl(struct hdd_adapter *adapter, void __user *data)
+ {
+ 	/* will never be invoked */
+ 	return 0;
+ }
+ #endif /* CONFIG_COMPAT */
+ 
+-static int hdd_driver_ioctl(struct hdd_adapter *adapter, struct ifreq *ifr)
++static int hdd_driver_ioctl(struct hdd_adapter *adapter, void __user *data)
+ {
+ 	struct hdd_priv_data priv_data;
+ 	int ret = 0;
+ 
+ 	/*
+-	 * Note that adapter and ifr have already been verified by caller,
++	 * The adapter and user pointer have been checked by the caller,
+ 	 * and HDD context has also been validated
+ 	 */
+-	if (copy_from_user(&priv_data, ifr->ifr_data, sizeof(priv_data)))
++	if (copy_from_user(&priv_data, data, sizeof(priv_data)))
+ 		ret = -EFAULT;
+ 	else
+ 		ret = hdd_driver_command(adapter, &priv_data);
+@@ -7092,6 +7092,7 @@
+  * __hdd_ioctl() - ioctl handler for wlan network interfaces
+  * @dev: device upon which the ioctl was received
+  * @ifr: ioctl request information
++ * @data: native or compat-converted user pointer
+  * @cmd: ioctl command
+  *
+  * This function does initial processing of wlan device ioctls.
+@@ -7106,7 +7107,8 @@
+  *
+  * Return: 0 on success, non-zero on error
+  */
+-static int __hdd_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
++static int __hdd_ioctl(struct net_device *dev, struct ifreq *ifr,
++		       void __user *data, int cmd)
+ {
+ 	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(dev);
+ 	struct hdd_context *hdd_ctx;
+@@ -7120,7 +7122,7 @@
+ 		goto exit;
+ 	}
+ 
+-	if ((!ifr) || (!ifr->ifr_data)) {
++	if (!ifr || !data) {
+ 		hdd_err("invalid data cmd: %d", cmd);
+ 		ret = -EINVAL;
+ 		goto exit;
+@@ -7128,7 +7130,10 @@
+ #if  defined(QCA_WIFI_FTM) && defined(LINUX_QCMBR)
+ 	if (QDF_GLOBAL_FTM_MODE == hdd_get_conparam()) {
+ 		if (SIOCIOCTLTX99 == cmd) {
+-			ret = wlan_hdd_qcmbr_unified_ioctl(adapter, ifr);
++			struct ifreq request = *ifr;
++
++			request.ifr_data = data;
++			ret = wlan_hdd_qcmbr_unified_ioctl(adapter, &request);
+ 			goto exit;
+ 		}
+ 	}
+@@ -7142,9 +7147,9 @@
+ 	switch (cmd) {
+ 	case (SIOCDEVPRIVATE + 1):
+ 		if (in_compat_syscall())
+-			ret = hdd_driver_compat_ioctl(adapter, ifr);
++			ret = hdd_driver_compat_ioctl(adapter, data);
+ 		else
+-			ret = hdd_driver_ioctl(adapter, ifr);
++			ret = hdd_driver_ioctl(adapter, data);
+ 		break;
+ 	default:
+ 		hdd_warn("unknown ioctl %d", cmd);
+@@ -7160,6 +7165,7 @@
+  * hdd_ioctl() - ioctl handler (wrapper) for wlan network interfaces
+  * @net_dev: device upon which the ioctl was received
+  * @ifr: ioctl request information
++ * @data: native or compat-converted user pointer
+  * @cmd: ioctl command
+  *
+  * This function acts as an SSR-protecting wrapper to __hdd_ioctl()
+@@ -7167,7 +7173,8 @@
+  *
+  * Return: 0 on success, non-zero on error
+  */
+-int hdd_ioctl(struct net_device *net_dev, struct ifreq *ifr, int cmd)
++int hdd_ioctl(struct net_device *net_dev, struct ifreq *ifr,
++	      void __user *data, int cmd)
+ {
+ 	struct osif_vdev_sync *vdev_sync;
+ 	int errno;
+@@ -7176,7 +7183,7 @@
+ 	if (errno)
+ 		return errno;
+ 
+-	errno = __hdd_ioctl(net_dev, ifr, cmd);
++	errno = __hdd_ioctl(net_dev, ifr, data, cmd);
+ 
+ 	osif_vdev_sync_op_stop(vdev_sync);
+ 
