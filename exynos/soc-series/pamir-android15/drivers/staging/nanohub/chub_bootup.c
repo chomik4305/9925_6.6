@@ -13,6 +13,9 @@
 #include <linux/smc.h>
 #include <linux/firmware.h>
 #include <linux/slab.h>
+#ifdef CONFIG_SENSORS_SSP
+#include "ssp.h"
+#endif
 #include "chub.h"
 #include "chub_exynos.h"
 #include "chub_log.h"
@@ -388,6 +391,10 @@ out:
 	chub_wake_event(&chub->reset_lock);
 	contexthub_set_in_reset(chub, false);
 	contexthub_notifier_call(chub, CHUB_FW_ST_ON);
+#ifdef CONFIG_SENSORS_SSP
+	if (!ret)
+		ssp_platform_start_refrsh_task();
+#endif
 	enable_irq(chub->irq_wdt);
 	chub_wake_unlock(chub->ws_reset);
 	mutex_unlock(&reset_mutex);
@@ -496,6 +503,10 @@ int contexthub_poweron(struct contexthub_ipc_info *chub)
 		nanohub_warn("%s sysevent_get fail!", __func__);
 #endif
 	contexthub_notifier_call(chub, CHUB_FW_ST_POWERON);
+#ifdef CONFIG_SENSORS_SSP
+	if (atomic_read(&chub->chub_status) == CHUB_ST_RUN)
+		ssp_platform_start_refrsh_task();
+#endif
 #ifdef IPC_DEBUG
 	ipc_test(chub);
 #endif
