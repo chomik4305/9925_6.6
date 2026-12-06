@@ -65,7 +65,8 @@ static void exynos_drm_fb_set_offsets(struct drm_framebuffer *fb)
 	/* If single FD case with yuv format, the offsets will be calculated in here.
 	 * The NV12, NV21 and P010 are only supported YUV formats.
 	 */
-	if (has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSLESS, 0),
+	if (exynos_sbwc_9925_lossless(fb->modifier, is_10bpc) ||
+	    has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSLESS, 0),
 				fb->modifier) ||
 			has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_NONE, 0),
 				fb->modifier)) {
@@ -111,15 +112,17 @@ static size_t get_plane_size(const struct drm_mode_fb_cmd2 *mode_cmd, u32 idx,
 {
 	u32 height;
 	size_t size = 0;
-	bool is_10bpc;
+	const struct dpu_fmt *fmt = dpu_find_fmt_info(mode_cmd->pixel_format);
+	bool is_10bpc = fmt && IS_10BPC(fmt);
+	u64 modifier = mode_cmd->modifier[idx];
+	bool stock_lossless = exynos_sbwc_9925_lossless(modifier, is_10bpc);
 
-
-	if (has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSY, 0),
-				mode_cmd->modifier[idx])) {
+	if (!stock_lossless &&
+	    has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSY, 0),
+				modifier)) {
 		int mul;
 		int blk_32x;
 
-		is_10bpc = IS_10BPC(dpu_find_fmt_info(mode_cmd->pixel_format));
 		mul = is_10bpc ? 20 : 25;
 		blk_32x = SBWCL_MOD_RATIO_GET(mode_cmd->modifier[idx]);
 
@@ -133,9 +136,9 @@ static size_t get_plane_size(const struct drm_mode_fb_cmd2 *mode_cmd, u32 idx,
 		else if (idx == 1)
 			size = UV_SIZE_SBWCL(mode_cmd->width, mode_cmd->height,
 					mul * blk_32x, is_10bpc);
-	} else if (has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSLESS, 0),
-				mode_cmd->modifier[idx])) {
-		is_10bpc = IS_10BPC(dpu_find_fmt_info(mode_cmd->pixel_format));
+	} else if (stock_lossless ||
+		   has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSLESS, 0),
+				modifier)) {
 
 		/*
 		 * mapping size[0] : luminance PL/HD
@@ -313,6 +316,8 @@ static void plane_state_to_win_config(struct dpu_bts_win_config *win_config,
 	win_config->mod = fb->modifier;
 	if (has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SAJC(0), fb->modifier) ||
 		has_all_bits(DRM_FORMAT_MOD_ARM_AFBC(0), fb->modifier) ||
+		exynos_sbwc_9925_lossless(fb->modifier,
+				fb->format->format == DRM_FORMAT_P010) ||
 		has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSLESS, 0),
 				fb->modifier) ||
 		has_all_bits(DRM_FORMAT_MOD_SAMSUNG_SBWC(SBWC_MOD_LOSSY, 0),
