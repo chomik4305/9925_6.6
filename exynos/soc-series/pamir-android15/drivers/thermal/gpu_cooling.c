@@ -33,7 +33,7 @@
 
 #include <soc/samsung/ect_parser.h>
 #include "exynos_tmu.h"
-#include "../../../../../common/drivers/thermal/thermal_core.h"
+#include <drivers/thermal/thermal_core.h>
 
 /**
  * struct power_table - frequency to power conversion
