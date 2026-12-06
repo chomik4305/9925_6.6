@@ -1,1 +1,46 @@
 source "$(KCONFIG_EXT_MODULES_PREFIX)sgpu/Kconfig"
+
+config MACH_R0S_EUR_OPENX
+	bool "Samsung Galaxy S22 (r0s_eur_openx)"
+	depends on SOC_S5E9925
+
+config MACH_B0S_EUR_OPENX
+	bool "Samsung Galaxy S22 Ultra (b0s_eur_openx)"
+	depends on SOC_S5E9925 && !MACH_R0S_EUR_OPENX
+
+config MACH_S5E9925_RAINBOW
+	bool
+	default y if MACH_R0S_EUR_OPENX || MACH_B0S_EUR_OPENX
+
+if MACH_R0S_EUR_OPENX
+config R0S_QCA6490
+	tristate "Galaxy S22 QCA6490 WLAN"
+	depends on CFG80211 && QRTR_MHI
+	select QCOM_QMI_HELPERS
+
+endif
+
+if MACH_S5E9925_RAINBOW
+source "$(KCONFIG_R0S_REUSE_PREFIX)Kconfig.ext"
+source "$(KCONFIG_EXT_PREFIX)drivers/nfc/nxp/Kconfig"
+endif
+
+if MACH_B0S_EUR_OPENX
+config B0S_BT_BCM43XX
+	tristate "Galaxy S22 Ultra Broadcom Bluetooth power control"
+	depends on RFKILL && SERIAL_SAMSUNG
+
+source "$(KCONFIG_EXT_PREFIX)drivers/input/touchscreen/sec_input/wacom/Kconfig"
+endif
+
+config B0S_UWB_SR100
+	tristate "Galaxy S22 Ultra NXP SR100 UWB"
+	depends on MACH_B0S_EUR_OPENX && SPI
+
+config SENSORS_VL53L5
+	tristate "Galaxy S22 Ultra ST VL53L5 laser autofocus sensor"
+	depends on MACH_B0S_EUR_OPENX && SPI
+
+config B0S_BCM4389
+	tristate "Galaxy S22 Ultra Broadcom BCM4389 WLAN"
+	depends on MACH_B0S_EUR_OPENX && CFG80211 && PCI_EXYNOS_HOST
