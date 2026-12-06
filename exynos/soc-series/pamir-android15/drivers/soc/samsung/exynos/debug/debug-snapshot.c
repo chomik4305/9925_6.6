@@ -805,16 +805,14 @@ static int dbg_snapshot_rmem_setup(struct device *dev)
 		if (!rmem)
 			continue;
 
+		item = dbg_snapshot_get_item_by_device_node(rmem_np);
+		if (!item)
+			continue;
+
 		vaddr = _dbg_snapshot_rmem_set_vmap(rmem);
 		if (!vaddr) {
 			dev_err(dev, "%s: paddr:%llx size:%llx failed to vmap\n",
 					rmem->name, rmem->base, rmem->size);
-			continue;
-		}
-
-		item = dbg_snapshot_get_item_by_device_node(rmem_np);
-		if (!item) {
-			dev_err(dev, "no such item %s\n", rmem->name);
 			continue;
 		}
 
