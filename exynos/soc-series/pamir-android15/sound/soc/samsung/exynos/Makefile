@@ -9,3 +9,4 @@ obj-$(CONFIG_SND_SOC_SAMSUNG_SLIF) += slif/
 
 obj-$(CONFIG_SND_SOC_SAMSUNG_EXYNOS9925_SOUND) += exynos9925_sound.o
 
+obj-$(CONFIG_SND_SOC_SAMSUNG_RAINBOW_PRINCE) += rainbow_prince.o
