@@ -16,3 +16,5 @@ obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E3HAB) += panel-samsung-s6e3hab.o
 obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E3FC3) += panel-samsung-s6e3fc3.o
 obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E8FC1) += panel-samsung-s6e8fc1.o
 obj-$(CONFIG_DRM_PANEL_SAMSUNG_EMUL) += panel-samsung-emul.o
+
+obj-$(CONFIG_DRM_PANEL_SAMSUNG_S6E3HAE) += panel-samsung-s6e3hae.o
