@@ -472,7 +472,7 @@ int sensor_3k1_cis_update_crop_region(struct v4l2_subdev *subdev)
 	sign_y = 1;
 #endif
 
-	info("[%s] efs_size[%d], delta_x[%d], delta_y[%d], sign_x(%d), sign_y(%d)\n",
+	info("[%s] efs_size[%ld], delta_x[%d], delta_y[%d], sign_x(%d), sign_y(%d)\n",
 		__func__, efs_size, delta_x, delta_y, sign_x, sign_y);
 
 	if (delta_x > CROP_SHIFT_DELTA_MAX_X)
