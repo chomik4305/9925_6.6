@@ -1161,6 +1161,27 @@ static int max77705_get_fuelgauge_soc(struct max77705_fuelgauge_data *fuelgauge)
 	fg_vcell = max77705_get_fuelgauge_value(fuelgauge, FG_VOLTAGE);
 	avg_current = max77705_get_fuelgauge_value(fuelgauge, FG_CURRENT_AVG);
 
+	/*
+	 * S5E9925 can leave RepSOC near zero while its voltage model still
+	 * has a valid estimate. Use VFSOC only for this mismatch, with
+	 * a present battery above the board's empty-recovery threshold.
+	 * The Samsung bootloader checks for a 50-point discrepancy.
+	 */
+	if (((IS_ENABLED(CONFIG_MACH_R0S_EUR_OPENX) && fg_soc < 10) ||
+	     (IS_ENABLED(CONFIG_MACH_B0S_EUR_OPENX) && fg_soc < 20)) &&
+	    fuelgauge->battery_data->sw_v_empty_recover_vol > 0 &&
+	    fg_vcell >= (int)fuelgauge->battery_data->sw_v_empty_recover_vol &&
+	    max77705_fg_check_battery_present(fuelgauge)) {
+		int vfsoc = max77705_fg_read_vfsoc(fuelgauge);
+
+		if (vfsoc - fg_soc >= 500) {
+			dev_warn_ratelimited(&fuelgauge->i2c->dev,
+					     "RepSOC %d disagrees with VFSOC %d at %d mV\n",
+					     fg_soc, vfsoc, fg_vcell);
+			fg_soc = vfsoc;
+		}
+	}
+
 	if (fuelgauge->info.is_first_check)
 		fuelgauge->info.is_first_check = false;
 
@@ -1472,25 +1493,29 @@ static int calc_ttf(struct max77705_fuelgauge_data *fuelgauge,
 		    union power_supply_propval *val)
 {
 	struct cv_slope *cv_data = fuelgauge->cv_data;
+	int entries = fuelgauge->cv_data_length;
 	int i, cc_time = 0, cv_time = 0;
 	int soc = fuelgauge->raw_capacity;
 	int charge_current = val->intval;
 	int design_cap = fuelgauge->ttf_capacity;
 
-	if (!cv_data || (val->intval <= 0)) {
+	if (!cv_data || !entries || charge_current <= 0) {
 		pr_info("%s: no cv_data or val: %d\n", __func__, val->intval);
 		return -1;
 	}
-	for (i = 0; i < fuelgauge->cv_data_length; i++) {
+	for (i = 0; i < entries; i++) {
 		if (charge_current >= cv_data[i].fg_current)
 			break;
 	}
-	i = i >= fuelgauge->cv_data_length ? fuelgauge->cv_data_length - 1 : i;
+	i = min(i, entries - 1);
 	if (cv_data[i].soc < soc) {
-		for (i = 0; i < fuelgauge->cv_data_length; i++) {
+		for (i = 0; i < entries; i++) {
 			if (soc <= cv_data[i].soc)
 				break;
 		}
+		if (i == entries)
+			return max(cv_data[entries - 1].time, 0) + 60;
+
 		cv_time =
 		    ((cv_data[i - 1].time - cv_data[i].time) * (cv_data[i].soc - soc)
 		     / (cv_data[i].soc - cv_data[i - 1].soc)) + cv_data[i].time;
@@ -2093,6 +2118,65 @@ static irqreturn_t max77705_fg_irq_thread(int irq, void *irq_data)
 }
 
 #ifdef CONFIG_OF
+static void max77705_fg_parse_battery_params(struct max77705_fuelgauge_data *fuelgauge,
+					    struct device_node *np)
+{
+	struct battery_data_t *battery = fuelgauge->battery_data;
+	struct device_node *params = of_get_child_by_name(np, "battery_params");
+	struct device_node *table_node = np;
+	const char *table_name = "fuelgauge,fg_reset_wa_data";
+	struct fg_reset_wa table;
+	char prop[32];
+	int count, battery_id = 0, i, gpio, value;
+
+	if (params) {
+		count = of_count_phandle_with_args(np, "fuelgauge,bat_id_gpio",
+						   "#gpio-cells");
+		if (count > 2)
+			goto read_table;
+
+		/* Stock S5E9925 uses up to two GPIO straps, least significant first. */
+		for (i = 0; i < count; i++) {
+			gpio = of_get_named_gpio(np, "fuelgauge,bat_id_gpio", i);
+			if (gpio < 0)
+				goto read_table;
+			value = gpio_get_value_cansleep(gpio);
+			if (value < 0)
+				goto read_table;
+			battery_id |= !!value << i;
+		}
+
+		snprintf(prop, sizeof(prop), "battery%d,v_empty", battery_id);
+		if (of_property_read_u32(params, prop, &battery->V_empty)) {
+			battery_id = 0;
+			of_property_read_u32(params, "battery0,v_empty", &battery->V_empty);
+		}
+		snprintf(prop, sizeof(prop), "battery%d,v_empty_origin", battery_id);
+		of_property_read_u32(params, prop, &battery->V_empty_origin);
+		snprintf(prop, sizeof(prop), "battery%d,capacity", battery_id);
+		of_property_read_u32(params, prop, &battery->Capacity);
+
+		snprintf(prop, sizeof(prop), "battery%d,fg_reset_wa_data", battery_id);
+		table_name = prop;
+		table_node = params;
+		dev_info(fuelgauge->dev, "battery profile %d, capacity %#x, VEmpty %#x\n",
+			 battery_id, battery->Capacity, battery->V_empty);
+	}
+
+read_table:
+	if (of_property_count_u32_elems(table_node, table_name) == FG_RESET_DATA_COUNT &&
+	    !of_property_read_u32_array(table_node, table_name, (u32 *)&table,
+					FG_RESET_DATA_COUNT)) {
+		if (!fuelgauge->fg_reset_data)
+			fuelgauge->fg_reset_data = devm_kmalloc(fuelgauge->dev,
+						       sizeof(table), GFP_KERNEL);
+		if (fuelgauge->fg_reset_data)
+			*fuelgauge->fg_reset_data = table;
+	}
+
+	of_node_put(params);
+}
+
 static int max77705_fuelgauge_parse_dt(struct max77705_fuelgauge_data *fuelgauge)
 {
 	struct device_node *np = of_find_node_by_name(NULL, "max77705-fuelgauge");
@@ -2251,23 +2335,7 @@ static int max77705_fuelgauge_parse_dt(struct max77705_fuelgauge_data *fuelgauge
 			pr_err("%s: error reading capacity_calculation_type %d\n",
 				__func__, ret);
 
-		len = of_property_count_u32_elems(np, "fuelgauge,fg_reset_wa_data");
-
-		if (len != FG_RESET_DATA_COUNT) {
-			pr_err("%s fg_reset_wa_data is %d < %d, need more data\n",
-					 __func__, len, FG_RESET_DATA_COUNT);
-			fuelgauge->fg_reset_data = NULL;
-		} else {
-			fuelgauge->fg_reset_data = kzalloc(sizeof(struct fg_reset_wa), GFP_KERNEL);
-			ret = of_property_read_u32_array(np, "fuelgauge,fg_reset_wa_data",
-						(u32 *) fuelgauge->fg_reset_data, FG_RESET_DATA_COUNT);
-			if (ret < 0) {
-				pr_err("%s failed to read fuelgauge->fg_reset_wa_data: %d\n",
-						 __func__, ret);
-				kfree(fuelgauge->fg_reset_data);
-				fuelgauge->fg_reset_data = NULL;
-			}
-		}
+		max77705_fg_parse_battery_params(fuelgauge, np);
 
 		fuelgauge->auto_discharge_en = of_property_read_bool(np,
 							"fuelgauge,auto_discharge_en");
@@ -2292,8 +2360,11 @@ static int max77705_fuelgauge_parse_dt(struct max77705_fuelgauge_data *fuelgauge
 		}
 
 		p = of_get_property(np, "fuelgauge,cv_data", &len);
-		if (p) {
+		if (p && len >= sizeof(struct cv_slope) &&
+		    len % sizeof(struct cv_slope) == 0) {
 			fuelgauge->cv_data = kzalloc(len, GFP_KERNEL);
+			if (!fuelgauge->cv_data)
+				return -ENOMEM;
 			fuelgauge->cv_data_length = len / sizeof(struct cv_slope);
 			pr_err("%s: len= %ld, length= %d, %d\n", __func__,
 			       sizeof(int) * len, len, fuelgauge->cv_data_length);
