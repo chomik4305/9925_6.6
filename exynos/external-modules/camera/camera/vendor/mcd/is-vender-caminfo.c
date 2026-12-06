@@ -154,6 +154,7 @@ static int is_vender_caminfo_set_efs_data(void __user *p_efsdata_user)
 		ret = -EFAULT;
 	}
 
+#ifdef CAMERA_3RD_OIS
 	specific->tilt_cal_tele2_efs_size = efs_data.tilt_cal_tele2_efs_size;
 	if (efs_data.tilt_cal_tele2_efs_size <= IS_TILT_CAL_TELE_EFS_MAX_SIZE && efs_data.tilt_cal_tele2_efs_size > 0) {
 		if (copy_from_user(specific->tilt_cal_tele2_efs_data, efs_data.tilt_cal_tele2_efs_buf, sizeof(uint8_t) * efs_data.tilt_cal_tele2_efs_size)) {
@@ -165,6 +166,7 @@ static int is_vender_caminfo_set_efs_data(void __user *p_efsdata_user)
 		err("wrong tilt cal tele2 data size : data size must be smaller than max size.(%d)", efs_data.tilt_cal_tele2_efs_size);
 		ret = -EFAULT;
 	}
+#endif
 
 	specific->gyro_efs_size = efs_data.gyro_efs_size;
 	if (efs_data.gyro_efs_size <= IS_GYRO_EFS_MAX_SIZE && efs_data.gyro_efs_size > 0) {
@@ -291,7 +293,7 @@ static long is_vender_caminfo_ioctl(struct file *file, unsigned int cmd, unsigne
 	mutex_lock(&p_vender_caminfo->mlock);
 
 	if (cmd != IS_CAMINFO_IOCTL_COMMAND) {
-		err("%s : not support cmd:%x, arg:%x", __func__, cmd, arg);
+		err("%s : not support cmd:%x, arg:%lx", __func__, cmd, arg);
 		ret = -EINVAL;
 		goto EXIT;
 	}
@@ -319,7 +321,7 @@ static long is_vender_caminfo_ioctl(struct file *file, unsigned int cmd, unsigne
 		ret = is_vender_caminfo_cmd_get_awb_data_addr(ioctl_cmd.data);
 		break;
 	default:
-		err("%s : not support cmd number:%u, arg:%x", __func__, ioctl_cmd.cmd, arg);
+		err("%s : not support cmd number:%u, arg:%lx", __func__, ioctl_cmd.cmd, arg);
 		ret = -EINVAL;
 		break;
 	}
