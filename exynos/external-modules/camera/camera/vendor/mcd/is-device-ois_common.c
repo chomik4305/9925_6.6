@@ -639,7 +639,7 @@ bool is_ois_read_fw_ver(struct is_core *core, char *name, char *ver)
 	struct is_device_ois *ois_device = NULL;
 
 	ois_device = is_ois_get_device(core);
-	ret = CALL_OISOPS(ois_device, ois_read_fw_ver, name, ver);
+	ret = CALL_OISOPS(ois_device, ois_read_fw_ver, core, name, ver);
 
 	return ret;
 }
