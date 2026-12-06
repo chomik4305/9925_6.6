@@ -95,6 +95,19 @@
 		SBWC_MOD_TYPE_SET((type)) | SBWCL_MOD_RATIO_SET((ratio)))
 
 /*
+ * S5E9925 userspace encodes the number of 32-byte blocks in bits 8:6.
+ * The stock lossless layouts use four blocks for 8 bpc and five for 10 bpc.
+ */
+static inline bool exynos_sbwc_9925_lossless(u64 modifier, bool is_10bpc)
+{
+	u64 blocks = is_10bpc ? 5 : 4;
+	u64 lossless = fourcc_mod_code(SAMSUNG, SBWC_IDENTIFIER | (blocks << 6));
+
+	return IS_ENABLED(CONFIG_SOC_S5E9925) &&
+		(modifier & ~DRM_FORMAT_MOD_PROTECTION) == lossless;
+}
+
+/*
  * Samsung AMD Joint Compression (SAJC) modifier
  *
  * SAJC is a specific lossless image compression protocol and format.
