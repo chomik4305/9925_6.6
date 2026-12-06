@@ -630,7 +630,7 @@ void csi_hw_s_multibuf_dma_fcntseq(u32 __iomem *vc_reg, u32 buffer_num, dma_addr
 	}
 
 	if (i == buffer_num) {
-		err("Cannot find buffer addr:%x", addr);
+		err("Cannot find buffer addr:%llx", addr);
 		for (i = 0; i < buffer_num ; i++)
 			err("[%d]:0x%x", i,
 				is_hw_get_reg(vc_reg, &csi_dmax_chx_regs[CSIS_DMAX_CHX_R_ADDR1+i]));
