@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-2.0-only
+source "../exynos/device/erd/erd8825/drivers/sensors_lego/Kconfig"
+source "../exynos/device/erd/erd8825/drivers/fingerprint/Kconfig"
+source "../exynos/device/erd/erd8825/drivers/tee/tzdev/Kconfig"
+source "$(KCONFIG_EXT_MODULES_PREFIX)camera/camera/Kconfig"
+source "$(KCONFIG_EXT_PREFIX)drivers/vibrator/Kconfig"
+source "../exynos/device/erd/erd8825/drivers/vibrator/common/vib_info/Kconfig"
+
+config R0S_BT_POWER
+	tristate "r0s Qualcomm Bluetooth power control"
+	depends on MACH_R0S_EUR_OPENX && RFKILL && SERIAL_SAMSUNG
+
+config LEDS_S2MPB02
+	tristate "r0s S2MPB02 camera flash LEDs"
+	depends on MACH_S5E9925_RAINBOW && MFD_S2MPB02 && LEDS_CLASS
+
+config R0S_SENSORHUB_SSP
+	bool "Samsung SSP sensor frontend on r0s"
+	depends on MACH_S5E9925_RAINBOW && NANOHUB && SENSORS_ISG6320
+	depends on !SENSOR_DRV
+	help
+	  Expose the Galaxy S22 sensor-hub firmware through the Samsung
+	  SSP IIO interfaces used by the stock Android sensor HAL.
