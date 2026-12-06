@@ -2862,6 +2862,7 @@ irqreturn_t shmem_tx_state_handler(int irq, void *data)
 	struct mem_link_device *mld = (struct mem_link_device *)data;
 	struct link_device *ld = &mld->link_dev;
 	struct modem_ctl *mc = ld->mc;
+	const struct modem_data *modem = mc->mdm_data;
 	u16 int2ap_status;
 
 	int2ap_status = mld->recv_cp2ap_status(mld);
@@ -2871,13 +2872,23 @@ irqreturn_t shmem_tx_state_handler(int irq, void *data)
 
 	switch (int2ap_status & (SHM_FLOWCTL_BIT << 2)) {
 	case MASK_TX_FLOWCTL_SUSPEND:
-		if (!chk_same_cmd(mld, int2ap_status))
+		if (!chk_same_cmd(mld, int2ap_status)) {
 			tx_flowctrl_suspend(mld);
+			if (modem->sbi_tx_flowctl_mask)
+				update_ctrl_msg(&mld->ap2cp_united_status, 1,
+						modem->sbi_tx_flowctl_mask,
+						modem->sbi_tx_flowctl_pos);
+		}
 		break;
 
 	case MASK_TX_FLOWCTL_RESUME:
-		if (!chk_same_cmd(mld, int2ap_status))
+		if (!chk_same_cmd(mld, int2ap_status)) {
 			tx_flowctrl_resume(mld);
+			if (modem->sbi_tx_flowctl_mask)
+				update_ctrl_msg(&mld->ap2cp_united_status, 0,
+						modem->sbi_tx_flowctl_mask,
+						modem->sbi_tx_flowctl_pos);
+		}
 		break;
 
 	default:
