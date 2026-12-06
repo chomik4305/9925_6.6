@@ -31,6 +31,7 @@ _VENDOR_MODULE_LIST = [
     "drivers/pinctrl/pinctrl-samsung-s2mpm07.ko",
     "drivers/mfd/s2mpb02_mfd.ko",
     "drivers/regulator/s2mpb02-regulator.ko",
+    "drivers/regulator/s2mpb03.ko",
     "drivers/regulator/s2dos05-regulator.ko",
     "drivers/soc/samsung/exynos/exynos-pmu-if.ko",
     "drivers/clk/samsung/clk_exynos.ko",
