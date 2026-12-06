@@ -450,6 +450,11 @@ static int parse_dt_ipc_region_pdata(struct device *dev, struct device_node *np,
 	mif_dt_read_u32(np, "sbi_cp2ap_wakelock_pos", pdata->sbi_cp2ap_wakelock_pos);
 	mif_dt_read_u32(np, "sbi_pda_active_mask", pdata->sbi_pda_active_mask);
 	mif_dt_read_u32(np, "sbi_pda_active_pos", pdata->sbi_pda_active_pos);
+	if (!of_property_read_u32(np, "sbi_tx_flowctl_pos",
+				  &pdata->sbi_tx_flowctl_pos) &&
+	    pdata->sbi_tx_flowctl_pos < 32)
+		of_property_read_u32(np, "sbi_tx_flowctl_mask",
+				     &pdata->sbi_tx_flowctl_mask);
 	mif_dt_read_u32(np, "sbi_ap_status_mask", pdata->sbi_ap_status_mask);
 	mif_dt_read_u32(np, "sbi_ap_status_pos", pdata->sbi_ap_status_pos);
 	mif_dt_read_u32(np, "sbi_crash_type_mask", pdata->sbi_crash_type_mask);
