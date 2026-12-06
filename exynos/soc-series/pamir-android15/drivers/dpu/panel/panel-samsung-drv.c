@@ -9,6 +9,7 @@
  * published by the Free Software Foundation.
  */
 
+#include <linux/lcd.h>
 #include <linux/debugfs.h>
 #include <linux/init.h>
 #include <linux/of_platform.h>
@@ -124,9 +125,90 @@ static int exynos_panel_parse_gpios(struct exynos_panel *ctx)
 	return 0;
 }
 
+/* Rainbow R0 uses VCI, VDD3 and a GPIO-controlled VDDR. */
+static int rainbow_power_on(struct exynos_panel *ctx)
+{
+	int ret;
+
+	if (ctx->rainbow_powered)
+		return 0;
+
+	ret = regulator_enable(ctx->vci);
+	if (ret)
+		return ret;
+
+	ret = regulator_enable(ctx->vddi);
+	if (ret)
+		goto disable_vci;
+
+	ret = regulator_enable(ctx->vddr);
+	if (ret)
+		goto disable_vddi;
+
+	ctx->rainbow_powered = true;
+	return 0;
+
+disable_vddi:
+	regulator_disable(ctx->vddi);
+disable_vci:
+	regulator_disable(ctx->vci);
+	return ret;
+}
+
+static void rainbow_power_off(void *data)
+{
+	struct exynos_panel *ctx = data;
+
+	if (!ctx->rainbow_powered)
+		return;
+
+	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
+	usleep_range(1000, 1500);
+	regulator_disable(ctx->vddr);
+	usleep_range(1000, 1500);
+	regulator_disable(ctx->vddi);
+	regulator_disable(ctx->vci);
+	ctx->rainbow_powered = false;
+}
+
+static int rainbow_parse_regulators(struct exynos_panel *ctx)
+{
+	struct device *dev = ctx->dev;
+	int ret;
+
+	ctx->vci = devm_regulator_get_optional(dev, "vci");
+	if (IS_ERR(ctx->vci))
+		return PTR_ERR(ctx->vci);
+	ctx->vddi = devm_regulator_get_optional(dev, "vddi");
+	if (IS_ERR(ctx->vddi))
+		return PTR_ERR(ctx->vddi);
+	ctx->vddr = devm_regulator_get_optional(dev, "vddr");
+	if (IS_ERR(ctx->vddr))
+		return PTR_ERR(ctx->vddr);
+
+	ret = regulator_set_voltage(ctx->vci, 3000000, 3000000);
+	if (ret)
+		return ret;
+	ret = regulator_set_voltage(ctx->vddi, 1800000, 1800000);
+	if (ret)
+		return ret;
+
+	if (ctx->enabled) {
+		ret = rainbow_power_on(ctx);
+		if (ret)
+			return ret;
+	}
+
+	return devm_add_action_or_reset(dev, rainbow_power_off, ctx);
+}
+
 static int exynos_panel_parse_regulators(struct exynos_panel *ctx)
 {
 	struct device *dev = ctx->dev;
+
+	if (of_device_is_compatible(dev->of_node, "samsung,s6e3fac-rainbow-r0") ||
+	    of_device_is_compatible(dev->of_node, "samsung,s6e3hae-rainbow-b0"))
+		return rainbow_parse_regulators(ctx);
 
 	ctx->vddi = devm_regulator_get(dev, "vddi");
 	if (IS_ERR(ctx->vddi)) {
@@ -176,6 +258,14 @@ void exynos_panel_reset(struct exynos_panel *ctx)
 	if (IS_ENABLED(CONFIG_BOARD_EMULATOR))
 		return;
 
+	if (ctx->vddr) {
+		usleep_range(10000, 11000);
+		gpiod_direction_output(ctx->reset_gpio, 1);
+		usleep_range(5000, 6000);
+		exynos_panel_read_id(ctx);
+		return;
+	}
+
 	gpiod_set_value(ctx->reset_gpio, 1);
 	usleep_range(5000, 6000);
 	gpiod_set_value(ctx->reset_gpio, 0);
@@ -195,6 +285,18 @@ int exynos_panel_set_power(struct exynos_panel *ctx, bool on)
 
 	if (IS_ENABLED(CONFIG_BOARD_EMULATOR))
 		return 0;
+
+	if (ctx->vddr) {
+		if (on) {
+			ret = rainbow_power_on(ctx);
+			if (ret)
+				return ret;
+		} else {
+			rainbow_power_off(ctx);
+		}
+		ctx->bl->props.power = on ? FB_BLANK_UNBLANK : FB_BLANK_POWERDOWN;
+		return 0;
+	}
 
 #if 0
 	if (!ctx->vddi) {
@@ -326,6 +428,243 @@ int exynos_panel_get_modes(struct drm_panel *panel, struct drm_connector *conn)
 }
 EXPORT_SYMBOL(exynos_panel_get_modes);
 
+struct exynos_panel_mdnie {
+	struct class *class;
+	struct device *dev;
+	const struct exynos_panel_mdnie_data *data;
+	unsigned int mode;
+	unsigned int night_level;
+	bool night;
+};
+
+int exynos_panel_mdnie_apply(struct exynos_panel *ctx)
+{
+	struct exynos_panel_mdnie *mdnie = ctx->mdnie;
+	const u8 unlock[] = { 0xf0, 0x5a, 0x5a };
+	const u8 lock[] = { 0xf0, 0xa5, 0xa5 };
+	u8 df[1 + PANEL_MDNIE_DF_LEN] = { 0xdf };
+	u8 de[1 + PANEL_MDNIE_DE_LEN] = { 0xde };
+	u8 dd[1 + PANEL_MDNIE_DD_LEN] = { 0xdd };
+	const u8 *tune;
+	int ret, lock_ret;
+
+	lockdep_assert_held(&ctx->panel_cmd_lock);
+	if (!mdnie || !ctx->enabled)
+		return 0;
+
+	tune = mdnie->night ? mdnie->data->night : mdnie->data->ui[mdnie->mode];
+	memcpy(df + 1, tune, PANEL_MDNIE_DF_LEN);
+	memcpy(de + 1, tune + PANEL_MDNIE_DF_LEN, PANEL_MDNIE_DE_LEN);
+	memcpy(dd + 1, tune + PANEL_MDNIE_DF_LEN + PANEL_MDNIE_DE_LEN,
+	       PANEL_MDNIE_DD_LEN);
+
+	if (mdnie->night)
+		memcpy(df + 1 + PANEL_MDNIE_NIGHT_OFFSET,
+		       mdnie->data->night_steps[mdnie->mode != PANEL_MDNIE_AUTO][mdnie->night_level],
+		       PANEL_MDNIE_NIGHT_LEN);
+
+	ret = exynos_dcs_write(ctx, unlock, sizeof(unlock));
+	if (ret < 0)
+		return ret;
+
+	ret = exynos_dcs_write(ctx, df, sizeof(df));
+	if (ret >= 0)
+		ret = exynos_dcs_write(ctx, de, sizeof(de));
+	if (ret >= 0)
+		ret = exynos_dcs_write(ctx, dd, sizeof(dd));
+	lock_ret = exynos_dcs_write(ctx, lock, sizeof(lock));
+
+	if (ret < 0)
+		return ret;
+	return lock_ret < 0 ? lock_ret : 0;
+}
+
+EXPORT_SYMBOL_GPL(exynos_panel_mdnie_apply);
+
+static ssize_t mode_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct exynos_panel *ctx = dev_get_drvdata(dev);
+
+	return sysfs_emit(buf, "%u\n", READ_ONCE(ctx->mdnie->mode));
+}
+
+static ssize_t mode_store(struct device *dev, struct device_attribute *attr,
+			  const char *buf, size_t count)
+{
+	struct exynos_panel *ctx = dev_get_drvdata(dev);
+	unsigned int mode;
+	int ret;
+
+	ret = kstrtouint(buf, 0, &mode);
+	if (ret)
+		return ret;
+	if (mode >= PANEL_MDNIE_MODE_COUNT)
+		return -EINVAL;
+
+	mutex_lock(&ctx->panel_cmd_lock);
+	ctx->mdnie->mode = mode;
+	ret = exynos_panel_mdnie_apply(ctx);
+	mutex_unlock(&ctx->panel_cmd_lock);
+
+	return ret ? ret : count;
+}
+
+static ssize_t night_mode_show(struct device *dev, struct device_attribute *attr,
+			       char *buf)
+{
+	struct exynos_panel *ctx = dev_get_drvdata(dev);
+	struct exynos_panel_mdnie *mdnie = ctx->mdnie;
+	ssize_t ret;
+
+	mutex_lock(&ctx->panel_cmd_lock);
+	ret = sysfs_emit(buf, "%u %u\n", mdnie->night, mdnie->night_level);
+	mutex_unlock(&ctx->panel_cmd_lock);
+
+	return ret;
+}
+
+static ssize_t night_mode_store(struct device *dev, struct device_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct exynos_panel *ctx = dev_get_drvdata(dev);
+	unsigned int enable, level;
+	int ret;
+
+	if (sscanf(buf, "%u %u", &enable, &level) != 2 ||
+	    level >= PANEL_MDNIE_NIGHT_LEVELS)
+		return -EINVAL;
+
+	mutex_lock(&ctx->panel_cmd_lock);
+	ctx->mdnie->night = !!enable;
+	ctx->mdnie->night_level = level;
+	ret = exynos_panel_mdnie_apply(ctx);
+	mutex_unlock(&ctx->panel_cmd_lock);
+
+	return ret ? ret : count;
+}
+
+static DEVICE_ATTR(mode, 0664, mode_show, mode_store);
+static DEVICE_ATTR(night_mode, 0664, night_mode_show, night_mode_store);
+
+static struct attribute *exynos_panel_mdnie_attrs[] = {
+	&dev_attr_mode.attr,
+	&dev_attr_night_mode.attr,
+	NULL,
+};
+ATTRIBUTE_GROUPS(exynos_panel_mdnie);
+
+
+#if IS_REACHABLE(CONFIG_LCD_CLASS_DEVICE)
+static ssize_t vrr_state_show(struct device *dev, struct device_attribute *attr,
+			      char *buf)
+{
+	struct exynos_panel *ctx = lcd_get_data(to_lcd_device(dev));
+	const struct exynos_panel_mode *panel_mode = READ_ONCE(ctx->current_mode);
+	const struct drm_display_mode *mode;
+	const char *suffix;
+	size_t i;
+
+	if (!panel_mode) {
+		panel_mode = &ctx->desc->modes[0];
+		for (i = 0; i < ctx->desc->num_modes; i++) {
+			if (ctx->desc->modes[i].mode.type & DRM_MODE_TYPE_PREFERRED) {
+				panel_mode = &ctx->desc->modes[i];
+				break;
+			}
+		}
+	}
+
+	mode = &panel_mode->mode;
+	suffix = strchr(mode->name, '@');
+
+	/* Samsung BootAnimation expects WIDTHXHEIGHT followed by a mode tag. */
+	return sysfs_emit(buf, "%uX%u:%s\n", mode->hdisplay, mode->vdisplay,
+			  suffix ? suffix + 1 : "60ns");
+}
+static DEVICE_ATTR_RO(vrr_state);
+#endif
+
+void exynos_panel_mdnie_register(struct exynos_panel *ctx,
+				const struct exynos_panel_mdnie_data *data)
+{
+	struct device *dev = ctx->dev;
+	struct device *parent = NULL;
+	struct exynos_panel_mdnie *mdnie;
+
+	mdnie = devm_kzalloc(dev, sizeof(*mdnie), GFP_KERNEL);
+	if (!mdnie)
+		return;
+
+#if IS_REACHABLE(CONFIG_LCD_CLASS_DEVICE)
+	{
+		struct device_node *np;
+		struct platform_device *panel;
+		struct lcd_device *lcd;
+
+		/* Stock Android labels the attributes beneath this panel node. */
+		np = of_find_node_by_path("/panel_drv_0");
+		panel = np ? of_find_device_by_node(np) : NULL;
+		of_node_put(np);
+		if (!panel) {
+			dev_warn(dev, "stock LCD sysfs parent missing\n");
+			return;
+		}
+
+		lcd = devm_lcd_device_register(dev, "panel", &panel->dev, ctx, NULL);
+		put_device(&panel->dev);
+		if (IS_ERR(lcd)) {
+			dev_warn(dev, "could not register LCD device: %pe\n", lcd);
+			return;
+		}
+		parent = &lcd->dev;
+		if (of_device_is_compatible(dev->of_node, "samsung,s6e3hae-rainbow-b0") &&
+		    device_create_file(parent, &dev_attr_vrr_state))
+			dev_warn(dev, "could not expose panel vrr_state\n");
+	}
+#endif
+
+	mdnie->class = class_create("mdnie");
+	if (IS_ERR(mdnie->class)) {
+		dev_warn(dev, "could not create mDNIe class: %ld\n", PTR_ERR(mdnie->class));
+		return;
+	}
+
+	mdnie->data = data;
+	mdnie->mode = PANEL_MDNIE_AUTO;
+	mutex_lock(&ctx->panel_cmd_lock);
+	ctx->mdnie = mdnie;
+	mutex_unlock(&ctx->panel_cmd_lock);
+
+	mdnie->dev = device_create_with_groups(mdnie->class, parent, 0, ctx,
+					       exynos_panel_mdnie_groups, "mdnie");
+	if (IS_ERR(mdnie->dev)) {
+		dev_warn(dev, "could not register mDNIe device: %ld\n", PTR_ERR(mdnie->dev));
+		mutex_lock(&ctx->panel_cmd_lock);
+		ctx->mdnie = NULL;
+		mutex_unlock(&ctx->panel_cmd_lock);
+		class_destroy(mdnie->class);
+	}
+
+	return;
+}
+
+EXPORT_SYMBOL_GPL(exynos_panel_mdnie_register);
+
+void exynos_panel_mdnie_unregister(struct exynos_panel *ctx)
+{
+	struct exynos_panel_mdnie *mdnie = ctx->mdnie;
+
+	if (!mdnie)
+		return;
+
+	device_unregister(mdnie->dev);
+	mutex_lock(&ctx->panel_cmd_lock);
+	ctx->mdnie = NULL;
+	mutex_unlock(&ctx->panel_cmd_lock);
+	class_destroy(mdnie->class);
+}
+EXPORT_SYMBOL_GPL(exynos_panel_mdnie_unregister);
+
 void exynos_panel_set_lp_mode(struct exynos_panel *ctx, const struct exynos_panel_mode *pmode)
 {
 	if (!ctx->enabled)
@@ -345,6 +684,11 @@ static int exynos_get_brightness(struct backlight_device *bl)
 		panel_err(ctx, "panel is not enabled\n");
 		return -EPERM;
 	}
+
+	/* Rainbow R0 uses calibrated UI steps instead of raw DCS codes. */
+	if (of_device_is_compatible(ctx->dev->of_node, "samsung,s6e3fac-rainbow-r0") ||
+	    of_device_is_compatible(ctx->dev->of_node, "samsung,s6e3hae-rainbow-b0"))
+		return backlight_get_brightness(bl);
 
 	ret = exynos_dcs_get_brightness(ctx, &brightness);
 	if (ret < 0)
@@ -623,21 +967,32 @@ exynos_panel_get_mode(struct exynos_panel *ctx,
 			const struct drm_display_mode *mode)
 {
 	int i;
-	const struct exynos_panel_mode *pmode;
+	const struct exynos_panel_mode *pmode, *match = NULL;
 
 	for (i = 0; i < ctx->desc->num_modes; i++) {
 		pmode = &ctx->desc->modes[i];
 
-		if (drm_mode_equal(&pmode->mode, mode))
+		if (!drm_mode_equal(&pmode->mode, mode))
+			continue;
+		if (!strcmp(pmode->mode.name, mode->name))
 			return pmode;
+		if (!match)
+			match = pmode;
 	}
 
 	for (i = 0; i < ctx->desc->num_lp_modes; i++) {
 		pmode = &ctx->desc->lp_modes[i];
 
-		if (pmode && drm_mode_equal(&pmode->mode, mode))
+		if (!drm_mode_equal(&pmode->mode, mode))
+			continue;
+		if (!strcmp(pmode->mode.name, mode->name))
 			return pmode;
+		if (!match)
+			match = pmode;
 	}
+
+	if (match)
+		return match;
 
 	panel_err(ctx, "fail to get panel mode matching w/ mode(%s)\n",
 			mode->name);
@@ -1399,6 +1754,7 @@ int exynos_panel_probe(struct mipi_dsi_device *dsi)
 
 	pr_info("%s: %s+\n", dev->driver->name, __func__);
 
+	mutex_init(&ctx->panel_cmd_lock);
 	mipi_dsi_set_drvdata(dsi, ctx);
 	ctx->dev = dev;
 	ctx->desc = of_device_get_match_data(dev);
@@ -1406,11 +1762,17 @@ int exynos_panel_probe(struct mipi_dsi_device *dsi)
 	dsi->lanes = ctx->desc->data_lane_cnt;
 	dsi->format = MIPI_DSI_FMT_RGB888;
 
-	exynos_panel_parse_dt(ctx);
+	ret = exynos_panel_parse_dt(ctx);
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to get panel resources\n");
 
 	notify_lp11_reset(ctx, ctx->desc->lp11_reset);
 
-	snprintf(name, sizeof(name), "panel%d-backlight", dsi->channel);
+	if (of_device_is_compatible(dev->of_node, "samsung,s6e3fac-rainbow-r0") ||
+	    of_device_is_compatible(dev->of_node, "samsung,s6e3hae-rainbow-b0"))
+		strscpy(name, "panel", sizeof(name));
+	else
+		snprintf(name, sizeof(name), "panel%d-backlight", dsi->channel);
 	ctx->bl = devm_backlight_device_register(ctx->dev, name, NULL,
 			ctx, &exynos_backlight_ops, NULL);
 	if (IS_ERR(ctx->bl)) {
@@ -1451,6 +1813,7 @@ int exynos_panel_probe(struct mipi_dsi_device *dsi)
 	return 0;
 
 err_panel:
+	drm_bridge_remove(&ctx->bridge);
 	drm_panel_remove(&ctx->panel);
 	panel_err(ctx, "failed to probe samsung panel driver(%d)\n", ret);
 
