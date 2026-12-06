@@ -8,6 +8,7 @@
  */
 
 #include <linux/delay.h>
+#include <linux/bitfield.h>
 #include <linux/io.h>
 #include <linux/module.h>
 #include <linux/notifier.h>
@@ -35,6 +36,7 @@ static struct exynos_reboot_helper_ops exynos_reboot_ops;
 
 static u32 reboot_offset, reboot_trigger;
 static u32 reboot_cmd_offset;
+static u32 sec_magic_inform, sec_panic_inform;
 static u32 shutdown_offset, shutdown_trigger;
 
 extern void exynos_acpm_reboot(void);
@@ -181,6 +183,46 @@ static void exynos_reboot_parse(void *cmd)
 	}
 }
 
+#define SEC_REBOOT_END_MASK		GENMASK(23, 16)
+#define SEC_REBOOT_NORMAL		0x4e
+#define SEC_RESET_REASON_RECOVERY	0x12345674
+#define SEC_RESET_REASON_FOTA		0x12345675
+
+static void exynos_set_recovery_inform(const char *cmd)
+{
+	u32 reason, inform;
+	int ret;
+
+	if (!cmd || !sec_panic_inform)
+		return;
+
+	if (!strcmp(cmd, "recovery"))
+		reason = SEC_RESET_REASON_RECOVERY;
+	else if (!strcmp(cmd, "recovery-update"))
+		reason = SEC_RESET_REASON_FOTA;
+	else
+		return;
+
+	ret = regmap_update_bits(pmureg, sec_magic_inform, SEC_REBOOT_END_MASK,
+				 FIELD_PREP(SEC_REBOOT_END_MASK, SEC_REBOOT_NORMAL));
+	if (!ret)
+		ret = regmap_write(pmureg, sec_panic_inform, reason);
+	if (!ret)
+		ret = regmap_read(pmureg, sec_panic_inform, &inform);
+
+	if (ret)
+		pr_err("Exynos reboot: failed to set recovery inform: %d\n", ret);
+	else if (inform != reason)
+		pr_err("Exynos reboot: recovery inform read back %#x, expected %#x\n",
+		       inform, reason);
+}
+
+static int exynos_recovery_inform(struct sys_off_data *data)
+{
+	exynos_set_recovery_inform(data->cmd);
+	return NOTIFY_DONE;
+}
+
 static int exynos_restart_handler(struct notifier_block *this,
 				unsigned long mode, void *cmd)
 {
@@ -190,6 +232,8 @@ static int exynos_restart_handler(struct notifier_block *this,
 		pr_err("Exynos reboot, acpm_reboot not registered\n");
 
 	exynos_reboot_parse(cmd);
+	/* Refresh Samsung's bootloader request after the ACPM handshake. */
+	exynos_set_recovery_inform(cmd);
 	exynos_reboot_print_socinfo();
 
 	/* Do S/W Reset */
@@ -252,6 +296,25 @@ static int exynos_reboot_probe(struct platform_device *pdev)
 	if (of_property_read_u32(np, "reboot-cmd-offset", &reboot_cmd_offset) < 0) {
 		pr_info("failed to find reboot-offset property, using default\n");
 		reboot_cmd_offset = EXYNOS_PMU_SYSIP_DAT0;
+	}
+
+	if (IS_ENABLED(CONFIG_MACH_S5E9925_RAINBOW)) {
+		struct device_node *sec_np;
+		bool have_recovery_inform;
+
+		sec_np = of_find_compatible_node(NULL, NULL, "samsung,sec-reboot");
+		have_recovery_inform = sec_np && of_device_is_available(sec_np) &&
+			!of_property_read_u32(sec_np, "magic-inform", &sec_magic_inform) &&
+			!of_property_read_u32(sec_np, "panic-inform", &sec_panic_inform);
+		of_node_put(sec_np);
+
+		if (have_recovery_inform) {
+			/* The stock Samsung notifier runs before PSCI at priority 129. */
+			err = devm_register_sys_off_handler(dev, SYS_OFF_MODE_RESTART, 130,
+							    exynos_recovery_inform, NULL);
+			if (err)
+				dev_warn(dev, "cannot register recovery restart handler: %d\n", err);
+		}
 	}
 
 	err = register_restart_handler(&exynos_restart_nb);
