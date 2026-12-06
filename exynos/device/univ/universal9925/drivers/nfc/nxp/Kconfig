@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config NXP_NFC
+	tristate "NXP NFC and embedded secure element for Galaxy S22"
+	depends on I2C && SPI && EXYNOS_ACPM
+	help
+	  Enable the NXP NFC controller and its SPI secure element on r0s.
+
+config NFC_SN2XX
+	bool
+	default y if NXP_NFC
+
+config NFC_SN2XX_ESE_SUPPORT
+	bool
+	default y if NXP_NFC
+
+config MAKE_NODE_USING_PLATFORM_DEVICE
+	bool
+	default y if NXP_NFC
+
+config SEC_NFC_LOGGER_NXP
+	bool
+	default y if NXP_NFC
+
+config SEC_NFC_WAKELOCK_METHOD_NXP
+	int
+	default 2 if NXP_NFC
