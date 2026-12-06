@@ -3121,6 +3121,32 @@ int is_sec_sensor_find_front_tof_mode_id(struct is_core *core, char *buf)
 #endif
 	return 0;
 }
+int is_get_remosaic_cal_buf(int position, char **buf, int *size)
+{
+	struct is_rom_info *info;
+	char *cal;
+	int offset, length;
+	int rom_id = is_vendor_get_rom_id_from_position(position);
+
+	if (rom_id < 0 || rom_id >= ROM_ID_MAX)
+		return -EINVAL;
+
+	is_sec_get_cal_buf(&cal, rom_id);
+	is_sec_get_sysfs_finfo(&info, rom_id);
+	if (!cal || !info || test_bit(IS_CRC_ERROR_ALL_SECTION, &info->crc_error))
+		return -EINVAL;
+
+	offset = info->rom_xtc_cal_data_start_addr;
+	length = info->rom_xtc_cal_data_size;
+	if (offset < 0 || length <= 0 || offset > info->rom_size ||
+	    length > info->rom_size - offset)
+		return -EINVAL;
+
+	*buf = cal + offset;
+	*size = length;
+	return 0;
+}
+
 int is_get_dual_cal_buf(int slave_position, char **buf, int *size)
 {
 	char *cal_buf;
