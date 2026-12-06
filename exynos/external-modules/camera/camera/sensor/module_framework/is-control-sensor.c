@@ -540,7 +540,7 @@ int is_sensor_ctl_update_hall_data(struct is_device_sensor *device,
 	sensor_peri->cis.expecting_aa_dm[dm_index[2]].vendor_oisHallData.readTimeStamp = halldata->readTimeStamp;
 #ifdef OIS_ANGLE_SUPPORT
 	sensor_peri->cis.expecting_aa_dm[dm_index[2]].vendor_oisHallData.defaultAngle = halldata->defaultAngle;
-#else
+#elif !defined(CONFIG_MACH_S5E9925_RAINBOW) || !defined(CONFIG_PABLO_V10_1_0)
 	sensor_peri->cis.expecting_aa_dm[dm_index[2]].vendor_oisHallData.counter = halldata->counter;
 #endif
 	sensor_peri->cis.expecting_aa_dm[dm_index[2]].vendor_oisHallData.X_AngVel[0] = halldata->X_AngVel[0];
