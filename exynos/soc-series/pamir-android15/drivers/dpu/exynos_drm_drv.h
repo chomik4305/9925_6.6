@@ -98,6 +98,7 @@ struct exynos_drm_crtc_properties {
 
 struct exynos_drm_plane_properties {
 	struct drm_property *restriction;
+	struct drm_property *legacy_restriction;
 	struct drm_property *standard;
 	struct drm_property *transfer;
 	struct drm_property *range;
