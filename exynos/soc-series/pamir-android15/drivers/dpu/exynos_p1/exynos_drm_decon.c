@@ -336,6 +336,7 @@ static void decon_update_config(struct decon_config *config,
 	config->image_width = mode->hdisplay;
 	config->image_height = mode->vdisplay;
 	config->fps = drm_mode_vrefresh(mode);
+	config->dsc_pps = exynos_mode ? exynos_mode->dsc_pps : NULL;
 
 	if (!exynos_mode) {
 		struct decon_device *decon =
@@ -683,6 +684,32 @@ decon_seamless_set_mode(struct drm_crtc_state *crtc_state,
 	}
 }
 
+static bool decon_retires_camera_overlay(struct decon_device *decon,
+					struct drm_atomic_state *state)
+{
+	struct drm_plane_state *old_plane, *new_plane;
+	struct drm_crtc *crtc = &decon->crtc->base;
+	struct drm_plane *plane;
+	int i;
+
+	if (decon->config.mode.op_mode != DECON_COMMAND_MODE ||
+	    !(decon->config.out_type & DECON_OUT_DSI) ||
+	    !of_machine_is_compatible("samsung,b0s"))
+		return false;
+
+	for_each_oldnew_plane_in_state(state, plane, old_plane, new_plane, i) {
+		if (old_plane->crtc != crtc || !old_plane->visible ||
+		    !old_plane->fb || old_plane->fb->format->format != DRM_FORMAT_NV21)
+			continue;
+
+		if (new_plane->crtc != crtc || !new_plane->visible ||
+		    !new_plane->fb || new_plane->fb->format->format != DRM_FORMAT_NV21)
+			return true;
+	}
+
+	return false;
+}
+
 static void decon_atomic_flush(struct exynos_drm_crtc *exynos_crtc,
 			       struct drm_atomic_state *old_state)
 {
@@ -764,7 +791,15 @@ static void decon_atomic_flush(struct exynos_drm_crtc *exynos_crtc,
 			decon_reg_wait_update_done_timeout(decon->id,
 				SHADOW_UPDATE_TIMEOUT_US);
 
-		exynos_crtc_handle_event(exynos_crtc);
+		/*
+		 * A panel TE can be reported before DECON latches the new
+		 * window configuration. Hold the event for a retiring camera
+		 * overlay until set_trigger confirms the shadow update.
+		 */
+		new_exynos_crtc_state->defer_release_event =
+			decon_retires_camera_overlay(decon, old_state);
+		if (!new_exynos_crtc_state->defer_release_event)
+			exynos_crtc_handle_event(exynos_crtc);
 	}
 
 	if (exynos_crtc->profiler)
@@ -893,7 +928,10 @@ static void decon_set_trigger(struct exynos_drm_crtc *exynos_crtc,
 			struct exynos_drm_crtc_state *exynos_crtc_state)
 {
 	struct decon_device *decon = exynos_crtc->ctx;
+	struct drm_crtc *crtc = &exynos_crtc->base;
 	struct decon_mode *mode;
+	unsigned long flags;
+	bool latched = false;
 
 	mode = &decon->config.mode;
 
@@ -917,10 +955,23 @@ static void decon_set_trigger(struct exynos_drm_crtc *exynos_crtc,
 				BUG();
 			}
 		}
-	} else
+	} else {
+		latched = true;
 		atomic_set(&exynos_crtc->d.shadow_timeout_cnt, 0);
+	}
 
 exit:
+	if (crtc->state->event && exynos_crtc_state->defer_release_event) {
+		if (latched) {
+			spin_lock_irqsave(&crtc->dev->event_lock, flags);
+			drm_crtc_send_vblank_event(crtc, crtc->state->event);
+			crtc->state->event = NULL;
+			spin_unlock_irqrestore(&crtc->dev->event_lock, flags);
+		} else {
+			exynos_crtc_handle_event(exynos_crtc);
+		}
+	}
+
 	if (mode->op_mode == DECON_COMMAND_MODE &&
 			exynos_crtc_state->dsr_status == false &&
 			decon->dimming == false) {
