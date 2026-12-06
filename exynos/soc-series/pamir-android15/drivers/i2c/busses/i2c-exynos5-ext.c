@@ -1620,7 +1620,7 @@ static struct platform_driver exynos5_i2c_driver = {
 	.probe		= exynos5_i2c_probe,
 	.remove		= exynos5_i2c_remove,
 	.driver		= {
-		.name	= "exynos5-hsi2c",
+		.name	= "exynos5-hsi2c-ext",
 		.pm	= &exynos5_i2c_pm,
 		.of_match_table = exynos5_i2c_match,
 	},
