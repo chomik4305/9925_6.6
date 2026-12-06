@@ -187,6 +187,13 @@ if ! test -e include/config/auto.conf; then
 	exit 1
 fi
 
+# Keep the Rainbow release stable across Git checkouts and source exports.
+if grep -qx 'CONFIG_MACH_S5E9925_RAINBOW=y' include/config/auto.conf; then
+	rainbow_version=$(printf '%s\n' "${KERNELVERSION}" | sed -E 's/^([0-9]+\.[0-9]+)\./\1-/')
+	printf '%s-rainbow%s\n' "${rainbow_version}" "${LOCALVERSION}"
+	exit 0
+fi
+
 # version string from CONFIG_LOCALVERSION
 config_localversion=$(sed -n 's/^CONFIG_LOCALVERSION=\(.*\)$/\1/p' include/config/auto.conf)
 
