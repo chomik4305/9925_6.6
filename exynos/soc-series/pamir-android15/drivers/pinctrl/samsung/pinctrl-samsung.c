@@ -1554,7 +1554,7 @@ MODULE_DEVICE_TABLE(of, samsung_pinctrl_dt_match);
 static struct platform_driver samsung_pinctrl_driver = {
 	.probe		= samsung_pinctrl_probe,
 	.driver = {
-		.name	= "samsung-pinctrl",
+		.name	= "samsung-pinctrl-ext",
 		.of_match_table = samsung_pinctrl_dt_match,
 		.suppress_bind_attrs = true,
 	},
