@@ -113,6 +113,31 @@ struct exynos_panel_desc {
 #define MAX_CMDSET_NUM 32
 #define MAX_CMDSET_PAYLOAD 2048
 
+
+#define PANEL_MDNIE_DF_LEN 224
+#define PANEL_MDNIE_DE_LEN 196
+#define PANEL_MDNIE_DD_LEN 21
+#define PANEL_MDNIE_LEN (PANEL_MDNIE_DF_LEN + PANEL_MDNIE_DE_LEN + PANEL_MDNIE_DD_LEN)
+#define PANEL_MDNIE_NIGHT_OFFSET 31
+#define PANEL_MDNIE_NIGHT_LEVELS 102
+#define PANEL_MDNIE_NIGHT_LEN 24
+#define PANEL_MDNIE_AUTO 4
+#define PANEL_MDNIE_MODE_COUNT 5
+
+struct exynos_panel_mdnie_data {
+	const u8 (*ui)[PANEL_MDNIE_LEN];
+	const u8 *night;
+	const u8 (*night_steps)[PANEL_MDNIE_NIGHT_LEVELS][PANEL_MDNIE_NIGHT_LEN];
+};
+
+struct exynos_panel;
+struct exynos_panel_mdnie;
+void exynos_panel_mdnie_register(struct exynos_panel *ctx,
+				const struct exynos_panel_mdnie_data *data);
+void exynos_panel_mdnie_unregister(struct exynos_panel *ctx);
+int exynos_panel_mdnie_apply(struct exynos_panel *ctx);
+
+
 struct exynos_panel {
 	struct device *dev;
 	struct drm_panel panel;
@@ -120,6 +145,10 @@ struct exynos_panel {
 	struct gpio_desc *enable_gpio;
 	struct regulator *vci;
 	struct regulator *vddi;
+	struct regulator *vddr;
+	bool rainbow_powered;
+	struct mutex panel_cmd_lock;
+	struct exynos_panel_mdnie *mdnie;
 	struct exynos_drm_connector exynos_connector;
 	struct drm_bridge bridge;
 	const struct exynos_panel_desc *desc;
