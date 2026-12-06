@@ -190,6 +190,7 @@ struct exynos_drm_crtc_state {
 	bool tui_status : 1;
 	bool tui_changed : 1;
 	bool skip_frameupdate : 1;
+	bool defer_release_event : 1;
 	struct drm_rect partial_region;
 	struct drm_property_blob *partial;
 	bool needs_reconfigure;
