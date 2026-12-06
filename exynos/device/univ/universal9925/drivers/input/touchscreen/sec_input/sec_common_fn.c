@@ -911,6 +911,8 @@ int sec_input_parse_dt(struct device *dev)
 {
 	struct sec_ts_plat_data *pdata = dev->platform_data;
 	struct device_node *np = dev->of_node;
+	struct device_node *controller_data;
+	int controller_cs;
 	u32 coords[2];
 	int ret = 0;
 	int count = 0;
@@ -942,20 +944,34 @@ int sec_input_parse_dt(struct device *dev)
 
 	pdata->irq_gpio = of_get_named_gpio(np, "sec,irq_gpio", 0);
 	if (gpio_is_valid(pdata->irq_gpio)) {
-		ret = gpio_request_one(pdata->irq_gpio, GPIOF_DIR_IN, "sec,tsp_int");
+		ret = devm_gpio_request_one(dev, pdata->irq_gpio, GPIOF_DIR_IN, "sec,tsp_int");
 		if (ret) {
 			input_err(true, dev, "%s: Unable to request tsp_int [%d]\n", __func__, pdata->irq_gpio);
-			return -EINVAL;
+			return ret;
 		}
 	} else {
-		input_err(true, dev, "%s: Failed to get irq gpio\n", __func__);
-		return -EINVAL;
+		return pdata->irq_gpio;
 	}
 
 	pdata->gpio_spi_cs = of_get_named_gpio(np, "sec,gpio_spi_cs", 0);
+	if (pdata->gpio_spi_cs == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 	if (gpio_is_valid(pdata->gpio_spi_cs)) {
-		ret = gpio_request(pdata->gpio_spi_cs, "tsp,gpio_spi_cs");
-		input_info(true, dev, "%s: gpio_spi_cs: %d, ret: %d\n", __func__, pdata->gpio_spi_cs, ret);
+		controller_data = of_get_child_by_name(np, "controller-data");
+		controller_cs = controller_data ?
+			of_get_named_gpio(controller_data, "cs-gpio", 0) : -ENOENT;
+		of_node_put(controller_data);
+		if (controller_cs == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
+
+		/* The SPI controller drives its own chip-select during transfers. */
+		if (controller_cs == pdata->gpio_spi_cs) {
+			pdata->gpio_spi_cs = -ENOENT;
+		} else {
+			ret = devm_gpio_request(dev, pdata->gpio_spi_cs, "tsp,gpio_spi_cs");
+			if (ret)
+				return ret;
+		}
 	}
 
 	if (of_property_read_u32(np, "sec,i2c-burstmax", &pdata->i2c_burstmax)) {
@@ -1035,20 +1051,18 @@ int sec_input_parse_dt(struct device *dev)
 
 	input_info(true, dev, "%s: lcdtype 0x%08X\n", __func__, lcdtype);
 
-	pdata->dvdd = regulator_get(dev, "tsp_io_ldo");
-	if (IS_ERR_OR_NULL(pdata->dvdd)) {
+	pdata->dvdd = devm_regulator_get(dev, "tsp_io_ldo");
+	if (IS_ERR(pdata->dvdd)) {
 		input_err(true, dev, "%s: Failed to get %s regulator.\n",
 				__func__, "tsp_io_ldo");
-		ret = PTR_ERR(pdata->dvdd);
-		return -EINVAL;
+		return PTR_ERR(pdata->dvdd);
 	}
 
-	pdata->avdd = regulator_get(dev, "tsp_avdd_ldo");
-	if (IS_ERR_OR_NULL(pdata->avdd)) {
+	pdata->avdd = devm_regulator_get(dev, "tsp_avdd_ldo");
+	if (IS_ERR(pdata->avdd)) {
 		input_err(true, dev, "%s: Failed to get %s regulator.\n",
 				__func__, "tsp_avdd_ldo");
-		ret = PTR_ERR(pdata->avdd);
-		return -EINVAL;
+		return PTR_ERR(pdata->avdd);
 	}
 
 	pdata->regulator_boot_on = of_property_read_bool(np, "sec,regulator_boot_on");
@@ -1093,7 +1107,7 @@ int sec_input_parse_dt(struct device *dev)
 			pdata->support_dex, pdata->max_x, pdata->max_y,
 			pdata->support_fod, pdata->enable_settings_aot,
 			pdata->support_ear_detect, pdata->support_fod_lp_mode);
-	return ret;
+	return 0;
 }
 EXPORT_SYMBOL(sec_input_parse_dt);
 
@@ -1167,36 +1181,26 @@ EXPORT_SYMBOL(stui_tsp_exit);
 
 
 
-static int sec_input_enable_device(struct input_dev *dev)
+int sec_input_set_enabled(struct input_dev *dev, bool enable)
 {
+	struct sec_ts_plat_data *pdata = dev->dev.parent->platform_data;
 	int retval;
 
 	retval = mutex_lock_interruptible(&dev->mutex);
 	if (retval)
 		return retval;
 
-	if (dev->users && dev->open)
-		retval = dev->open(dev);
+	if (dev->users && pdata->enabled != enable) {
+		if (enable && dev->open)
+			retval = dev->open(dev);
+		else if (!enable && dev->close)
+			dev->close(dev);
+	}
 
 	mutex_unlock(&dev->mutex);
-
 	return retval;
 }
-
-static int sec_input_disable_device(struct input_dev *dev)
-{
-	int retval;
-
-	retval = mutex_lock_interruptible(&dev->mutex);
-	if (retval)
-		return retval;
-
-	if (dev->users && dev->close)
-		dev->close(dev);
-
-	mutex_unlock(&dev->mutex);
-	return 0;
-}
+EXPORT_SYMBOL_GPL(sec_input_set_enabled);
 
 static ssize_t sec_input_enabled_show(struct device *dev,
 					 struct device_attribute *attr,
@@ -1215,28 +1219,13 @@ static ssize_t sec_input_enabled_store(struct device *dev,
 	int ret;
 	bool enable;
 	struct input_dev *input_dev = to_input_dev(dev);
-	struct sec_ts_plat_data *pdata = input_dev->dev.parent->platform_data;
 
 	ret = strtobool(buf, &enable);
 	if (ret)
 		return ret;
 
-	if (pdata->enabled == enable) {
-		pr_info("%s %s: device already %s\n", SECLOG, __func__,
-				enable ? "enabled" : "disabled");
-		goto out;
-	}
-
-	if (enable)
-		ret = sec_input_enable_device(input_dev);
-	else
-		ret = sec_input_disable_device(input_dev);
-
-	if (ret)
-		return ret;
-
-out:
-	return size;
+	ret = sec_input_set_enabled(input_dev, enable);
+	return ret ? ret : size;
 }
 
 static DEVICE_ATTR(enabled, 0664, sec_input_enabled_show, sec_input_enabled_store);
