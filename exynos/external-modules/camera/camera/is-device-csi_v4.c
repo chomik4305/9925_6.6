@@ -24,6 +24,7 @@
 #include <linux/of_address.h>
 #include <linux/of_irq.h>
 #include <linux/firmware.h>
+#include <linux/sort.h>
 
 #include "is-debug.h"
 #include "is-config.h"
@@ -1270,12 +1271,11 @@ static void csi_err_check(struct is_device_csi *csi, ulong *err_id, enum csis_hw
 
 			csi->crc_flag = true;
 
-			mcerr("[VC%d][F%d] CSIS_ERR_CRC_XXX (ID %d)", csi,
-				CSI_VIRTUAL_CH_0, atomic_read(&csi->fcount), err);
-
 			if (!test_bit(CSIS_ERR_CRC, &prev_err_flag)
 				&& !test_bit(CSIS_ERR_MAL_CRC, &prev_err_flag)
 				&& !test_bit(CSIS_ERR_CRC_CPHY, &prev_err_flag)) {
+				mcerr("[VC%d][F%d] CSIS CRC error (ID %d)", csi,
+				      CSI_VIRTUAL_CH_0, atomic_read(&csi->fcount), err);
 				sensor = v4l2_get_subdev_hostdata(*csi->subdev);
 				if (sensor)
 					is_sensor_dump(sensor);
@@ -1637,8 +1637,19 @@ static void wq_ebuf_reset(struct work_struct *data)
 	sensor = v4l2_get_subdev_hostdata(*csi->subdev);
 	group = &sensor->group_sensor;
 
-	if (!test_bit(IS_SENSOR_FRONT_START, &sensor->state))
+	/* Stream-off drains this work while holding the sensor state lock. */
+	if (!mutex_trylock(&sensor->mlock_state))
 		return;
+
+	ebuf = READ_ONCE(csi->ebuf);
+	if (!ebuf || !test_bit(IS_SENSOR_FRONT_START, &sensor->state))
+		goto unlock;
+
+	otf_ch = csi_g_otf_ch(group);
+	if (otf_ch < 0 || otf_ch >= ebuf->num_of_ebuf) {
+		merr("invalid otf_ch(%d)", sensor, otf_ch);
+		goto unlock;
+	}
 
 	mcinfo("%s\n", csi, __func__);
 
@@ -1650,17 +1661,13 @@ static void wq_ebuf_reset(struct work_struct *data)
 			merr("v4l2_subdev_call(s_stream) is fail(%d)", sensor, ret);
 	} else {
 		merr("subdev_module is NULL", sensor);
-		return;
+		goto unlock;
 	}
 
 	/* ebuf reset */
 	msleep(1000);
-	ebuf = csi->ebuf;
-	otf_ch = csi_g_otf_ch(group);
-	if (otf_ch < 0) {
-		merr("invalid otf_ch(%d)", sensor, otf_ch);
-		return;
-	}
+	if (READ_ONCE(csi->ebuf) != ebuf)
+		goto unlock;
 
 	mutex_lock(&ebuf->lock);
 	csi_hw_s_ebuf_enable(ebuf->regs, false, otf_ch, EBUF_AUTO_MODE,
@@ -1673,6 +1680,9 @@ static void wq_ebuf_reset(struct work_struct *data)
 	ret = v4l2_subdev_call(subdev_module, video, s_stream, true);
 	if (ret)
 		merr("v4l2_subdev_call(s_stream) is fail(%d)", sensor, ret);
+
+unlock:
+	mutex_unlock(&sensor->mlock_state);
 }
 
 static void wq_csis_dma_vc0(struct work_struct *data)
@@ -2155,19 +2165,25 @@ static irqreturn_t is_isr_csi_dma(int irq, void *data)
 static irqreturn_t is_isr_csi_ebuf(int irq, void *data)
 {
 	struct is_device_csi *csi = (struct is_device_csi *)data;
-	struct pablo_camif_ebuf *ebuf = csi->ebuf;
+	struct pablo_camif_ebuf *ebuf = READ_ONCE(csi->ebuf);
 	struct is_device_sensor *sensor;
 	struct is_group *group;
 	struct csis_irq_src irq_src;
 	int ebuf_ch;
 	ulong sensor_abort, fake_frame_done;
-	unsigned int num_of_ebuf = ebuf->num_of_ebuf;
+	unsigned int num_of_ebuf;
 	u32 mask;
 	struct work_struct *work_wq;
+
+	if (!ebuf)
+		return IRQ_NONE;
+	num_of_ebuf = ebuf->num_of_ebuf;
 
 	sensor = v4l2_get_subdev_hostdata(*csi->subdev);
 	group = &sensor->group_sensor;
 	ebuf_ch = csi_g_otf_ch(group);
+	if (ebuf_ch < 0 || ebuf_ch >= num_of_ebuf)
+		return IRQ_NONE;
 
 	csi_hw_g_ebuf_irq_src(ebuf->regs, &irq_src, ebuf_ch, num_of_ebuf);
 	if (!irq_src.ebuf_status)
@@ -2656,8 +2672,10 @@ static void csi_free_irq(struct is_device_csi *csi)
 	struct is_camif_wdma *wdma = csi->wdma;
 
 	/* EBUF */
-	if (ebuf)
+	if (ebuf) {
 		is_free_irq(ebuf->irq, csi);
+		WRITE_ONCE(csi->ebuf, NULL);
+	}
 
 	/* WDMA */
 	csi_hw_s_dma_irq_msk(wdma->regs_ctl, false);
@@ -3109,14 +3127,7 @@ static int csi_stream_on(struct v4l2_subdev *subdev,
 			mutex_unlock(&mcb->lock);
 		}
 
-		if (ebuf) {
-			csi->ebuf = ebuf;
-
-			mutex_lock(&ebuf->lock);
-			csi_hw_s_ebuf_enable(ebuf->regs, true, otf_ch, EBUF_AUTO_MODE,
-					ebuf->num_of_ebuf);
-			mutex_unlock(&ebuf->lock);
-
+		if (ebuf && otf_ch < ebuf->num_of_ebuf) {
 			/* ebuf support 2 vc */
 			csi_hw_s_cfg_ebuf(ebuf->regs, otf_ch,
 				CSI_VIRTUAL_CH_0,
@@ -3131,6 +3142,11 @@ static int csi_stream_on(struct v4l2_subdev *subdev,
 			INIT_WORK(&csi->wq_ebuf_reset, wq_ebuf_reset);
 
 			mcinfo("CSI(%d) --> EBUF(%d)\n", csi, csi->ch, otf_ch);
+			WRITE_ONCE(csi->ebuf, ebuf);
+			mutex_lock(&ebuf->lock);
+			csi_hw_s_ebuf_enable(ebuf->regs, true, otf_ch, EBUF_AUTO_MODE,
+					ebuf->num_of_ebuf);
+			mutex_unlock(&ebuf->lock);
 		}
 	}
 
@@ -3203,6 +3219,12 @@ static int csi_stream_off(struct v4l2_subdev *subdev,
 		struct pablo_camif_mcb *mcb = csi->mcb;
 		struct pablo_camif_ebuf *ebuf = csi->ebuf;
 
+		if (ebuf) {
+			WRITE_ONCE(csi->ebuf, NULL);
+			synchronize_irq(ebuf->irq);
+			cancel_work_sync(&csi->wq_ebuf_reset);
+		}
+
 		if (mcb) {
 			mutex_lock(&mcb->lock);
 			clear_bit(otf_ch, &mcb->active_ch);
@@ -3217,9 +3239,6 @@ static int csi_stream_off(struct v4l2_subdev *subdev,
 			csi_hw_s_ebuf_enable(ebuf->regs, false, otf_ch, EBUF_AUTO_MODE,
 					ebuf->num_of_ebuf);
 			mutex_unlock(&ebuf->lock);
-
-			if (flush_work(&csi->wq_ebuf_reset))
-				mcinfo("ebuf_reset flush_work executed!\n", csi);
 		}
 	}
 
@@ -3635,79 +3654,108 @@ static const struct v4l2_subdev_ops subdev_ops = {
 	.pad = &pad_ops
 };
 
+struct phy_setfile_property {
+	const char *name;
+	unsigned int index;
+};
+
+static int is_csi_phy_property_cmp(const void *left, const void *right)
+{
+	const struct phy_setfile_property *a = left;
+	const struct phy_setfile_property *b = right;
+
+	return (a->index > b->index) - (a->index < b->index);
+}
+
+static int is_csi_read_phy_setfile(struct device_node *node, const char *name,
+		struct phy_setfile **table, size_t *size)
+{
+	struct device_node *child;
+	struct phy_setfile *entries;
+	struct phy_setfile_property *properties;
+	struct property *prop;
+	unsigned int count = 0, index, i = 0;
+	int ret = 0;
+
+	child = of_get_child_by_name(node, name);
+	if (!child)
+		return -EINVAL;
+
+	for_each_property_of_node(child, prop) {
+		if (!kstrtouint(prop->name, 10, &index))
+			count++;
+	}
+
+	if (!count) {
+		*table = NULL;
+		*size = 0;
+		goto out_put;
+	}
+
+	entries = kcalloc(count, sizeof(*entries), GFP_KERNEL);
+	if (!entries) {
+		ret = -ENOMEM;
+		goto out_put;
+	}
+
+	properties = kcalloc(count, sizeof(*properties), GFP_KERNEL);
+	if (!properties) {
+		ret = -ENOMEM;
+		goto out_entries;
+	}
+
+	/*
+	 * DT overlays can reverse the properties. Program registers by the
+	 * numeric key so the enable writes remain last.
+	 */
+	for_each_property_of_node(child, prop) {
+		if (!kstrtouint(prop->name, 10, &index)) {
+			properties[i].name = prop->name;
+			properties[i++].index = index;
+		}
+	}
+	sort(properties, count, sizeof(*properties), is_csi_phy_property_cmp, NULL);
+
+	for (i = 0; i < count; i++) {
+		ret = of_property_read_u32_array(child, properties[i].name, (u32 *)&entries[i],
+						 sizeof(*entries) / sizeof(u32));
+		if (ret) {
+			err("invalid PHY setfile entry %pOF/%s: %d",
+			    child, properties[i].name, ret);
+			break;
+		}
+	}
+	kfree(properties);
+	if (ret)
+		goto out_entries;
+
+	*table = entries;
+	*size = count;
+	goto out_put;
+
+out_entries:
+	kfree(entries);
+out_put:
+	of_node_put(child);
+	return ret;
+}
+
 static int is_csi_get_phy_setfile_from_dt(struct phy_setfile_table *phy_sf_tbl,
 		struct device_node *sf_node)
 {
-	struct phy_setfile *sf[PPS_MAX];
-	size_t sz[PPS_MAX];
-	struct device_node *child;
-	struct property *prop;
-	int i_prop, i_child = 0;
-	size_t size, elem_size;
 	int ret;
 
-	size = sizeof(struct phy_setfile);
-	elem_size = size / sizeof(u32);
-
-	for_each_child_of_node(sf_node, child) {
-		i_prop = 0;
-		for_each_property_of_node(child, prop) {
-			dbg("%s[%s]: property #%d\n", child->name, prop->name,
-				i_prop);
-			i_prop++;
+	ret = is_csi_read_phy_setfile(sf_node, "comm", &phy_sf_tbl->sf_comm,
+				      &phy_sf_tbl->sz_comm);
+	if (!ret) {
+		ret = is_csi_read_phy_setfile(sf_node, "lane", &phy_sf_tbl->sf_lane,
+					      &phy_sf_tbl->sz_lane);
+		if (ret) {
+			kfree(phy_sf_tbl->sf_comm);
+			phy_sf_tbl->sf_comm = NULL;
+			phy_sf_tbl->sz_comm = 0;
 		}
-
-		sz[i_child] = i_prop - 1;
-		sf[i_child] = kcalloc(i_prop, size, GFP_KERNEL);
-		if (!sf[i_child]) {
-			ret = -ENOMEM;
-			goto out;
-		}
-
-		i_prop = 0;
-		for_each_property_of_node(child, prop) {
-			if (i_prop >= sz[i_child])
-				break;
-
-			ret = of_property_read_u32_array(child,
-					prop->name, (u32 *)&sf[i_child][i_prop],
-					elem_size);
-			if (ret) {
-				err("failed of_property_read_u32_array: %s[%s] ret(%d)",
-					child->name, prop->name, ret);
-
-				i_child++;
-				goto out;
-			}
-
-			dbg("%s[%s] addr(%04X) start_bit(%d) bit_width(%d)"
-				" val(%08X) index(%d) max_lane(%d)\n",
-				child->name, prop->name,
-				sf[i_child][i_prop].addr,
-				sf[i_child][i_prop].start,
-				sf[i_child][i_prop].width,
-				sf[i_child][i_prop].val,
-				sf[i_child][i_prop].index,
-				sf[i_child][i_prop].max_lane);
-			i_prop++;
-		}
-		i_child++;
 	}
-
-	phy_sf_tbl->sf_comm = sf[0];
-	phy_sf_tbl->sz_comm = sz[0];
-	phy_sf_tbl->sf_lane = sf[1];
-	phy_sf_tbl->sz_lane = sz[1];
-
-	of_node_put(sf_node);
-
-	return 0;
-
-out:
-	while (i_child--)
-		kfree(sf[i_child]);
-
-	of_node_put(sf_node);
 
 	return ret;
 }
@@ -3728,6 +3776,7 @@ static int is_csi_get_phy_setfile(struct v4l2_subdev *subdev)
 	sf_node = of_parse_phandle(dev->of_node, "phy_setfile", 0);
 	if (sf_node) {
 		ret = is_csi_get_phy_setfile_from_dt(csi->phy_sf_tbl, sf_node);
+		of_node_put(sf_node);
 		if (ret) {
 			err("failed to get phy setfile from device tree(%d)", ret);
 			goto out;
