@@ -2028,7 +2028,7 @@ int update_sensor_dynamic_meta(struct is_sensor_interface *itf,
 		dm->aa.vendor_oisHallData.readTimeStamp = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.readTimeStamp;
 #ifdef OIS_ANGLE_SUPPORT
                 dm->aa.vendor_oisHallData.defaultAngle = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.defaultAngle;
-#else
+#elif !defined(CONFIG_MACH_S5E9925_RAINBOW) || !defined(CONFIG_PABLO_V10_1_0)
 		dm->aa.vendor_oisHallData.counter = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.counter;
 #endif
 		dm->aa.vendor_oisHallData.X_AngVel[0] = sensor_peri->cis.expecting_aa_dm[index].vendor_oisHallData.X_AngVel[0];
