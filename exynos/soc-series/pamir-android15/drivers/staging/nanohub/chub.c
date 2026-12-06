@@ -645,6 +645,19 @@ int contexthub_notifier_register(struct contexthub_notifier_block *nb)
 }
 EXPORT_SYMBOL(contexthub_notifier_register);
 
+#ifdef CONFIG_SENSORS_SSP
+#include "ssp.h"
+
+static void contexthub_ssp_remove(void *arg)
+{
+	struct contexthub_ipc_info *chub = arg;
+
+	disable_irq(chub->irq_mailbox);
+	destroy_workqueue(chub->ssp_rx_queue);
+	ssp_device_remove(to_platform_device(chub->dev));
+}
+#endif
+
 static int contexthub_ipc_probe(struct platform_device *pdev)
 {
 	struct contexthub_ipc_info *chub;
@@ -707,7 +720,9 @@ static int contexthub_ipc_probe(struct platform_device *pdev)
 #if IS_ENABLED(CONFIG_EXYNOS_SYSTEM_EVENT)
 	/* sysevent register */
 	chub->sysevent_desc.name = "CHB";
-	strcpy(chub->sysevent_desc.fw_name, chub->multi_os ? OS_IMAGE_MULTIOS : OS_IMAGE_DEFAULT);
+	strscpy(chub->sysevent_desc.fw_name,
+		chub->multi_os ? OS_IMAGE_MULTIOS : contexthub_default_firmware(chub),
+		sizeof(chub->sysevent_desc.fw_name));
 
 	chub->sysevent_desc.owner = THIS_MODULE;
 	chub->sysevent_desc.shutdown = contexthub_sysevent_shutdown;
@@ -730,6 +745,23 @@ static int contexthub_ipc_probe(struct platform_device *pdev)
 		return ret;
 	}
 
+#ifdef CONFIG_SENSORS_SSP
+	chub->ssp_rx_queue = alloc_ordered_workqueue("ssp-rx", WQ_MEM_RECLAIM);
+	if (!chub->ssp_rx_queue)
+		return -ENOMEM;
+
+	ret = ssp_device_probe(pdev);
+	if (ret) {
+		disable_irq(chub->irq_mailbox);
+		destroy_workqueue(chub->ssp_rx_queue);
+		return ret;
+	}
+
+	ret = devm_add_action_or_reset(&pdev->dev, contexthub_ssp_remove, chub);
+	if (ret)
+		return ret;
+#endif
+
 	ret = contexthub_bootup_init(chub);
 	if (ret) {
 		dev_err(&pdev->dev, "bootup init is fail with ret %d\n", ret);
@@ -745,6 +777,9 @@ static int contexthub_ipc_remove(struct platform_device *pdev)
 {
 	struct contexthub_ipc_info *chub = platform_get_drvdata(pdev);
 
+#ifdef CONFIG_SENSORS_SSP
+	devm_release_action(&pdev->dev, contexthub_ssp_remove, chub);
+#endif
 	kthread_stop(chub->log_kthread);
 	chub_wake_lock_destroy(chub->ws_reset);
 	return 0;
