@@ -1,6 +1,20 @@
 #include "stm_dev.h"
 #include "stm_reg.h"
 
+/* Samsung SysInput HAL display states and notification phases. */
+enum {
+	DISPLAY_STATE_OFF = 1,
+	DISPLAY_STATE_ON = 2,
+	DISPLAY_STATE_LPM_OFF = 20,
+	DISPLAY_STATE_FORCE_OFF = 21,
+	DISPLAY_STATE_FORCE_ON = 22,
+};
+
+enum {
+	DISPLAY_EVENT_EARLY,
+	DISPLAY_EVENT_LATE,
+};
+
 enum {
 	TYPE_RAW_DATA = 0x30,			// only for winner, etc 0x31
 	TYPE_FILTERED_RAW_DATA = 0x31,	// only for winner
@@ -244,6 +258,10 @@ static ssize_t read_support_feature(struct device *dev,
 
 	if (ts->plat_data->support_wireless_tx)
 		feature |= INPUT_FEATURE_SUPPORT_WIRELESS_TX;
+
+	if (IS_ENABLED(CONFIG_MACH_S5E9925_RAINBOW) &&
+	    of_property_read_bool(ts->client->dev.of_node, "sec,enable_sysinput_enabled"))
+		feature |= INPUT_FEATURE_ENABLE_SYSINPUT_ENABLED;
 
 #if 0
 	if (ts->plat_data->support_input_monitor)
@@ -642,6 +660,40 @@ static ssize_t dualscreen_policy_store(struct device *dev,
 }
 #endif
 
+static ssize_t enabled_show(struct device *dev, struct device_attribute *attr,
+			    char *buf)
+{
+	struct sec_cmd_data *sec = dev_get_drvdata(dev);
+	struct stm_ts_data *ts = container_of(sec, struct stm_ts_data, sec);
+
+	return sysfs_emit(buf, "%d\n", READ_ONCE(ts->plat_data->enabled));
+}
+
+static ssize_t enabled_store(struct device *dev, struct device_attribute *attr,
+			     const char *buf, size_t count)
+{
+	struct sec_cmd_data *sec = dev_get_drvdata(dev);
+	struct stm_ts_data *ts = container_of(sec, struct stm_ts_data, sec);
+	int state, event, ret;
+	bool enable;
+
+	if (sscanf(buf, "%d,%d", &state, &event) != 2)
+		return -EINVAL;
+
+	if (state == DISPLAY_STATE_FORCE_ON ||
+	    (state == DISPLAY_STATE_ON && event == DISPLAY_EVENT_LATE))
+		enable = true;
+	else if (state == DISPLAY_STATE_FORCE_OFF || state == DISPLAY_STATE_LPM_OFF ||
+		 (state == DISPLAY_STATE_OFF && event == DISPLAY_EVENT_EARLY))
+		enable = false;
+	else
+		return count;
+
+	ret = sec_input_set_enabled(ts->plat_data->input_dev, enable);
+	return ret ? ret : count;
+}
+
+static DEVICE_ATTR_RW(enabled);
 static DEVICE_ATTR(scrub_pos, 0444, scrub_position_show, NULL);
 static DEVICE_ATTR(hw_param, 0664, hardware_param_show, hardware_param_store);
 static DEVICE_ATTR(read_ambient_info, 0444, read_ambient_info_show, NULL);
@@ -659,6 +711,7 @@ static DEVICE_ATTR(dualscreen_policy, 0664, NULL, dualscreen_policy_store);
 #endif
 
 static struct attribute *cmd_attributes[] = {
+	&dev_attr_enabled.attr,
 	&dev_attr_scrub_pos.attr,
 	&dev_attr_hw_param.attr,
 	&dev_attr_read_ambient_info.attr,
@@ -677,8 +730,23 @@ static struct attribute *cmd_attributes[] = {
 	NULL,
 };
 
+static umode_t stm_ts_cmd_attr_visible(struct kobject *kobj,
+				      struct attribute *attr, int index)
+{
+	struct sec_cmd_data *sec = dev_get_drvdata(kobj_to_dev(kobj));
+	struct stm_ts_data *ts = container_of(sec, struct stm_ts_data, sec);
+
+	if (attr == &dev_attr_enabled.attr &&
+	    (!IS_ENABLED(CONFIG_MACH_S5E9925_RAINBOW) ||
+	     !of_property_read_bool(ts->client->dev.of_node, "sec,enable_sysinput_enabled")))
+		return 0;
+
+	return attr->mode;
+}
+
 static struct attribute_group cmd_attr_group = {
 	.attrs = cmd_attributes,
+	.is_visible = stm_ts_cmd_attr_visible,
 };
 
 static void enter_factory_mode(struct stm_ts_data *ts, bool fac_mode)
