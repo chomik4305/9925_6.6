@@ -1271,7 +1271,7 @@ static void dsc_calc_pps_info(struct decon_config *config, u32 dscc_en,
 	dsc_enc->width_per_enc = dsc_enc0_w;
 }
 
-static void dsc_reg_set_pps(u32 dsc_id, struct decon_dsc *dsc_enc)
+static void dsc_reg_set_pps(u32 dsc_id, struct decon_dsc *dsc_enc, bool panel_pps)
 {
 	u32 val;
 	u32 initial_dec_delay;
@@ -1299,7 +1299,7 @@ static void dsc_reg_set_pps(u32 dsc_id, struct decon_dsc *dsc_enc)
 	dsc_write(DSC_PPS12_15(dsc_id), val);
 
 #ifndef VESA_SCR_V4
-	initial_dec_delay = 0x01B4;
+	initial_dec_delay = panel_pps ? dsc_enc->initial_dec_delay : 0x01B4;
 #else
 	initial_dec_delay = dsc_enc->initial_dec_delay;
 #endif
@@ -1538,20 +1538,28 @@ static void dsc_reg_set_encoder(u32 id, struct decon_config *config,
 
 	dscc_en = decon_reg_get_data_path_cfg(id, PATH_CON_ID_DSCC_EN);
 	dsc_calc_pps_info(config, dscc_en, dsc_enc);
+	if (config->dsc_pps) {
+		u32 encoder_width = dsc_enc->pic_width;
+
+		/* The panel describes the full picture. Each encoder uses its own width. */
+		dsc_get_decoder_pps_info(dsc_enc, config->dsc_pps);
+		dsc_enc->pic_width = encoder_width;
+		pps_t = config->dsc_pps;
+	}
 
 	if (id == 1) {
 		dsc_reg_config_control(DECON_DSC_ENC1, ds_en, sm_ch,
 				dsc_enc->slice_width);
-		dsc_reg_set_pps(DECON_DSC_ENC1, dsc_enc);
+		dsc_reg_set_pps(DECON_DSC_ENC1, dsc_enc, config->dsc_pps != NULL);
 	} else if (id == 2) {	/* only for DP */
 		dsc_reg_config_control(DECON_DSC_ENC2, ds_en, sm_ch,
 				dsc_enc->slice_width);
-		dsc_reg_set_pps(DECON_DSC_ENC2, dsc_enc);
+		dsc_reg_set_pps(DECON_DSC_ENC2, dsc_enc, config->dsc_pps != NULL);
 	} else {
 		for (dsc_id = 0; dsc_id < config->dsc.dsc_count; dsc_id++) {
 			dsc_reg_config_control(dsc_id, ds_en, sm_ch,
 					dsc_enc->slice_width);
-			dsc_reg_set_pps(dsc_id, dsc_enc);
+			dsc_reg_set_pps(dsc_id, dsc_enc, config->dsc_pps != NULL);
 		}
 	}
 
