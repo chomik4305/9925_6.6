@@ -47,6 +47,10 @@ struct rational {
 
 #define CAMERA2_MAX_STRIPE_REGION_NUM		5
 
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+#define MANUAL_LIST_SIZE 5
+#endif
+
 #define EV_LIST_SIZE						24
 
 #define CAMERA2_MAX_MF_STILL_FRAME_NUM		10
@@ -1185,6 +1189,51 @@ struct depth_info {
 	int32_t			AIFCaptureNum;
 };
 
+enum camera_flip_mode {
+	CAM_FLIP_MODE_NORMAL = 0,
+	CAM_FLIP_MODE_HORIZONTAL,
+	CAM_FLIP_MODE_VERTICAL,
+	CAM_FLIP_MODE_HORIZONTAL_VERTICAL,
+	CAM_FLIP_MODE_MAX,
+};
+
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+enum aa_transient_action {
+	AA_TRANSIENT_ACTION_INVALID = -1,
+	AA_TRANSIENT_ACTION_NONE = 0,
+	AA_TRANSIENT_ACTION_ZOOMING,
+	AA_TRANSIENT_ACTION_MANUAL_FOCUSING,
+};
+
+enum aa_sensor_state {
+	AA_SENSOR_STATE_NORMAL           = 0,
+	AA_SENSOR_STATE_CROPPED_REMOSAIC = 1,
+};
+
+enum aa_night_indicator {
+	AA_NIGHT_INDICATOR_NONE = 0,
+	AA_NIGHT_INDICATOR_ON,
+	AA_NIGHT_INDICATOR_OFF,
+};
+
+enum aa_adaptive_pixel_mode {
+	AA_ADAPTIVE_PIXEL_MODE_ON = 0,
+	AA_ADAPTIVE_PIXEL_MODE_OFF,
+};
+
+enum camera_external_lens_mask {
+	CAMERA_EXTERNAL_LENS_NONE           = 0,
+	CAMERA_EXTERNAL_LENS_DOF            = 1 << 0, /* bit 0 */
+	CAMERA_EXTERNAL_LENS_ANAMORPHIC     = 1 << 1, /* bit 1 */
+};
+
+enum camera_scene_optimizer_modes {
+	CAMERA_SCENE_OPTIMIZER_MODE_OFF     = 0,
+	CAMERA_SCENE_OPTIMIZER_MODE_ON      = 1,
+};
+#endif
+
+/* The r0s camera HAL shares these layouts with the stock 5.10 driver. */
 struct camera2_aa_ctl {
 	enum aa_ae_antibanding_mode	aeAntibandingMode;
 	int32_t				aeExpCompensation;
@@ -1242,10 +1291,29 @@ struct camera2_aa_ctl {
 	int32_t				vendor_fpsHintResult;
 	uint32_t			vendor_currentHyperlapseMode;   // 0 : auto, value : speed
 	char				vendor_multiFrameEvList[EV_LIST_SIZE];
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	uint32_t			vendor_multiFrameIsoList[MANUAL_LIST_SIZE];
+	uint32_t			vendor_multiFrameExposureList[MANUAL_LIST_SIZE];
+#endif
 	uint32_t			vendor_captureExtraInfo;
 	uint32_t			vendor_zoomLockState;
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	enum aa_moire_result		vendor_moireResult;
+	uint32_t			vendor_displayP3Enabled;
+	uint32_t			vendor_packageHint;
+	uint64_t            vendor_specialImageQualityPolicy;
+	uint32_t			vendor_exposureTableType;
+	uint32_t			vendor_fastCaptureOption;
+
+	// static info for remosaic preview crop zoom ratio (0:invalid)
+	uint32_t			vendor_remosaicCropZoomRatio;
+	enum aa_transient_action	vendor_transientAction;
+	enum aa_adaptive_pixel_mode	vendor_adaptivePixelMode;
+	uint32_t			vendor_reserved[24];
+#else
 	enum aa_moire_result	vendor_moireResult;
 	uint32_t			vendor_reserved[14];
+#endif
 };
 
 struct aa_apexInfo {
@@ -1278,10 +1346,19 @@ struct osdInfo {
 
 struct oisHallInfo {
 	uint64_t readTimeStamp;
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	uint32_t defaultAngle;
+#else
 	uint32_t counter;
+#endif
 	int16_t X_AngVel[4];
 	int16_t Y_AngVel[4];
 	int16_t Z_AngVel[4];
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	int16_t X_Angle[4];
+	int16_t Y_Angle[4];
+	uint32_t index;
+#endif
 };
 
 struct camera2_aa_dm {
@@ -1302,7 +1379,13 @@ struct camera2_aa_dm {
 	uint32_t			vendor_touchBvChange;
 	float				vendor_objectDistanceCm;
 	int32_t				vendor_colorTempKelvin;
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	int32_t				vendor_dynamicShotValue;        // DS Value
+	int32_t				vendor_dynamicShotDeviceLSB;    // DS Device Info LSB 32bit
+	int32_t				vendor_dynamicShotDeviceMSB;    // DS Device Info MSB 32bit
+#else
 	int32_t				vendor_dynamicShotValue[3];
+#endif
 	int32_t				vendor_lightConditionValue;
 	int32_t				vendor_dynamicShotExtraInfo;
 	struct aa_apexInfo		vendor_apexInfo;
@@ -1330,7 +1413,16 @@ struct camera2_aa_dm {
 	uint32_t			vendor_aeDarkBoostGain;
 	enum aa_aeb_state		vendor_aebState;
 	enum aa_moire_trigger	vendor_moireTrigger;
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	enum aa_sensor_state	vendor_sensorResultState;
+	enum aa_sensor_state	vendor_sensorAvailableState;
+	uint32_t 			vendor_skipAFStateCapture;       // Skip checking af state before capturing. (0 / 1)
+	uint32_t			vendor_nightModeSuggest; // 0(off), 1(on)
+	enum aa_night_indicator	vendor_nightIndicator;
+	uint32_t vendor_reserved[20];
+#else
 	uint32_t			vendor_reserved[30];
+#endif
 
 	// For dual
 	uint32_t			vendor_wideTeleConvEv;
@@ -1550,6 +1642,9 @@ struct camera2_lens_uctl {
 	uint32_t	direction;
 	uint32_t	slewRate;
 	uint32_t	oisCoefVal;
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	int32_t		ndFilter;
+#endif
 };
 
 struct camera2_lens_udm {
@@ -1591,10 +1686,18 @@ struct camera2_af_udm {
  */
 struct camera2_rta_udm {
 	uint32_t vsLength;
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	uint32_t vendorSpecific[53];
+#else
 	uint32_t vendorSpecific[65];
+#endif
 
 	uint32_t vs2Length;
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	uint32_t vendorSpecific2[85];
+#else
 	uint32_t vendorSpecific2[73];
+#endif
 };
 
 struct camera2_drc_udm {
@@ -2127,16 +2230,33 @@ struct camera2_uctl {
 	uint8_t				countryCode[4];
 	enum camera_motion_state	motionState;
 	enum camera_client_index	cameraClientIndex;
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	uint32_t			remosaicOperMode;
+#else
 	uint32_t			remosaicResolutionMode;
+#endif
 	struct camera2_mfstill_uctl	mfInfoUd;
 	uint32_t			drcGridInfo[6];		/* Used in HAL-DDK interface */
 	uint32_t			svHistInfo[6];		/* Used in HAL-DDK interface */
 	enum camera_adaptive_lens_condition adaptiveLensCondition;
 	enum camera_adaptive_lens_mode_state adaptiveLensModeState;
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	struct camera2_object_detect_uctl   multiObjectDetectInfoUd[6];
+#else
 	struct camera2_object_detect_uctl   multiObjectDetectInfoUd[3];
+#endif
 	struct camera2_segmentationInfo_uctl segmentationInfo;
 	struct camera2_object_detect_uctl sunDetectInfoUd;
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	uint32_t			highResolutionMode;
+	enum camera_flip_mode sensorFlip;
+	enum camera_external_lens_mask externalLensType;
+	uint32_t			textDetectionInfo;
+	enum camera_scene_optimizer_modes sceneOptimizerMode;
+	uint32_t			reserved[45];
+#else
 	uint32_t			reserved[50];
+#endif
 };
 
 struct camera2_udm {
@@ -2168,7 +2288,12 @@ struct camera2_udm {
 	uint32_t			motionIndex;
 	uint32_t			localMotionIndex;
 	struct camera2_frame_info_udm frame_info;
+#ifdef CONFIG_MACH_S5E9925_RAINBOW
+	uint64_t			sensorVsyncTime;
+	uint32_t			reserved[46];
+#else
 	uint32_t			reserved[50];
+#endif
 };
 
 struct camera2_cap_meta  {
@@ -2290,14 +2415,6 @@ struct hfd_meta {
 	uint32_t		rot[CAMERA2_MAX_FACES];
 	uint32_t		mirror_x[CAMERA2_MAX_FACES];
 	uint32_t		hw_rot_mirror[CAMERA2_MAX_FACES];
-};
-
-enum camera_flip_mode {
-	CAM_FLIP_MODE_NORMAL = 0,
-	CAM_FLIP_MODE_HORIZONTAL,
-	CAM_FLIP_MODE_VERTICAL,
-	CAM_FLIP_MODE_HORIZONTAL_VERTICAL,
-	CAM_FLIP_MODE_MAX,
 };
 
 enum camera_thermal_mode {
