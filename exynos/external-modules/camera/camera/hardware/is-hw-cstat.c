@@ -335,7 +335,7 @@ static inline void is_hw_cstat_end_notifier(struct is_hw_ip *hw_ip, u32 instance
 	/* cache invalidate */
 	pb = frame->pb_output;
 	CALL_BUFOP(pb, sync_for_cpu, pb, 0, pb->size, DMA_FROM_DEVICE);
-	msdbg_hw(2, "[F%d][%s] cache invalidate: kva 0x%lx, size: %d", instance, hw_ip,
+	msdbg_hw(2, "[F%d][%s] cache invalidate: kva %p, size: %zu", instance, hw_ip,
 		 frame->fcount, sd->name, frame->pb_output->kva, frame->pb_output->size);
 
 	stat = &hw->stat[frame->index];
@@ -637,7 +637,7 @@ static int is_hw_cstat_isr2(u32 hw_id, void *data)
 	msdbg_hw(2, "[INT2][F%d] src 0x%x\n", instance, hw_ip, hw_fcount, src);
 
 	if (!test_bit(HW_CONFIG, &hw_ip->state)) {
-		msinfo_hw("[INT2] Ignore ISR before HW config 0x%lx\n",
+		msinfo_hw("[INT2] Ignore ISR before HW config 0x%x\n",
 				instance, hw_ip, src);
 		atomic_dec(&hw->isr_run_count);
 		wake_up(&hw->isr_wait_queue);
@@ -2722,7 +2722,7 @@ static int is_hw_cstat_set_config(struct is_hw_ip *hw_ip, u32 chain_id,
 		msinfo_hw("[F:%d] CSTAT vhist_bypass(%d), vhist_grid(%d)\n",
 				instance, hw_ip, fcount,
 				cstat_config->vhist_bypass,
-				cstat_config->vhist_grid_num, cstat_config->vhist_grid_num);
+				cstat_config->vhist_grid_num);
 
 	memcpy(&hw->config, conf, sizeof(hw->config));
 
