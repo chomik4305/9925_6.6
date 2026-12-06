@@ -1107,12 +1107,16 @@ static u32 _get_csis_lv(struct is_device_ischain *device, struct is_core *core,
 {
 	struct is_device_sensor *ids;
 	struct is_sensor_cfg *cfg;
+	unsigned int active = 0;
+	int i;
 
 	ids = device->sensor;
 	cfg = ids->cfg;
 
-	if (core->dual_info.mode == IS_DUAL_MODE_NOTHING ||
-	    core->dual_info.mode == IS_DUAL_MODE_BYPASS) { /* SINGLE */
+	for (i = 0; i < IS_SENSOR_COUNT; i++)
+		active += test_bit(IS_SENSOR_START, &core->sensor[i].state);
+
+	if (active <= 1) {
 		u32 cphy = ids->pdata->use_cphy;
 		u32 mipi_speed = cfg->mipi_speed;
 		u32 lanes = cfg->lanes + 1;
