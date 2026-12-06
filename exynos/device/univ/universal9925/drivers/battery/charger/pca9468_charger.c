@@ -196,7 +196,9 @@ static void pca9468_test_read(struct pca9468_charger *pca9468)
 		sprintf(str + strlen(str), "[0x%02x]0x%02x, ", address, val);
 	}
 
-	pr_info("## pca9468 : [DC_CPEN:%d]%s\n", gpio_get_value(pca9468->pdata->chgen_gpio), str);
+	pr_info("## pca9468 : [DC_CPEN:%d]%s\n",
+		gpio_is_valid(pca9468->pdata->chgen_gpio) ?
+		gpio_get_value(pca9468->pdata->chgen_gpio) : -1, str);
 }
 
 static void pca9468_monitor_work(struct pca9468_charger *pca9468)
@@ -4556,10 +4558,11 @@ static int pca9468_charger_parse_dt(struct device *dev, struct pca9468_platform_
 
 #if defined(CONFIG_BATTERY_SAMSUNG)
 	pdata->chgen_gpio = of_get_named_gpio(np_pca9468, "pca9468,chg_gpio_en", 0);
+	if (pdata->chgen_gpio == -EPROBE_DEFER)
+		return -EPROBE_DEFER;
 	if (pdata->chgen_gpio < 0) {
-		pr_err("%s : cannot get chgen gpio : %d\n",
-			__func__, pdata->chgen_gpio);
-		return -ENODATA;
+		if (pdata->chgen_gpio != -ENOENT)
+			return pdata->chgen_gpio;
 	} else {
 		pr_info("%s: chgen gpio : %d\n", __func__, pdata->chgen_gpio);
 	}
@@ -4724,10 +4727,8 @@ static int pca9468_charger_probe(struct i2c_client *client)
 		}
 
 		ret = pca9468_charger_parse_dt(&client->dev, pdata);
-		if (ret < 0) {
-			dev_err(&client->dev, "Failed to get device of_node \n");
-			return -ENOMEM;
-		}
+		if (ret < 0)
+			return dev_err_probe(dev, ret, "Failed to parse charger DT\n");
 
 		client->dev.platform_data = pdata;
 	} else {
@@ -4822,14 +4823,12 @@ static int pca9468_charger_probe(struct i2c_client *client)
 	}
 
 #if defined(CONFIG_BATTERY_SAMSUNG)
-	ret = gpio_request(pdata->chgen_gpio, "DC_CPEN");
-	if (ret) {
-		pr_info("%s : Request GPIO %d failed\n",
-				__func__, (int)pdata->chgen_gpio);
+	if (gpio_is_valid(pdata->chgen_gpio)) {
+		ret = devm_gpio_request_one(dev, pdata->chgen_gpio, GPIOF_OUT_INIT_LOW,
+					   "DC_CPEN");
+		if (ret)
+			dev_warn(dev, "Failed to configure DC_CPEN: %d\n", ret);
 	}
-
-	gpio_direction_output(pdata->chgen_gpio,
-			false);
 #endif
 
 	ret = pca9468_create_debugfs_entries(pca9468_chg);
