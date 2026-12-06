@@ -612,6 +612,21 @@ static void abox_vdma_register_card_work_func(struct work_struct *work)
 
 	abox_dbg(abox_vdma_dev_abox, "%s\n", __func__);
 
+	if (IS_ENABLED(CONFIG_MACH_S5E9925_RAINBOW)) {
+		struct snd_card *primary;
+
+		if (!abox_vdma_card.num_links)
+			return;
+
+		/* Stock r0s userspace addresses Rainbow-Prince as card 0. */
+		primary = snd_card_ref(0);
+		if (!primary) {
+			schedule_delayed_work(to_delayed_work(work), HZ);
+			return;
+		}
+		snd_card_unref(primary);
+	}
+
 	for (i = 0; i < abox_vdma_card.num_links; i++) {
 		struct snd_soc_dai_link *link = &abox_vdma_card.dai_link[i];
 
