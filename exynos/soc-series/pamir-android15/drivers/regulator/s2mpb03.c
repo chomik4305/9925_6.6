@@ -33,7 +33,7 @@
 #include <linux/regulator/machine.h>
 #include <linux/pmic/s2mpb03.h>
 #include <linux/regulator/of_regulator.h>
-#include <linux/regulator/pmic_class.h>
+#include <linux/pmic/pmic_class.h>
 
 struct s2mpb03_data {
 	struct s2mpb03_dev *iodev;
@@ -586,6 +586,7 @@ static struct of_device_id s2mpb03_i2c_dt_ids[] = {
 	{ .compatible = "samsung,s2mpb03pmic" },
 	{ },
 };
+MODULE_DEVICE_TABLE(of, s2mpb03_i2c_dt_ids);
 #endif /* CONFIG_OF */
 
 static void s2mpb03_pmic_remove(struct i2c_client *i2c)
@@ -611,6 +612,7 @@ static const struct i2c_device_id s2mpb03_pmic_id[] = {
 	{"s2mpb03-regulator", 0},
 	{},
 };
+MODULE_DEVICE_TABLE(i2c, s2mpb03_pmic_id);
 #endif
 
 static struct i2c_driver s2mpb03_i2c_driver = {
