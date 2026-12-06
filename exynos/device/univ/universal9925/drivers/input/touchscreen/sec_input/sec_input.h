@@ -686,6 +686,7 @@ int sec_input_parse_dt(struct device *dev);
 void sec_tclm_parse_dt_dev(struct device *dev, struct sec_tclm_data *tdata);
 int sec_input_pinctrl_configure(struct device *dev, bool on);
 int sec_input_power(struct device *dev, bool on);
+int sec_input_set_enabled(struct input_dev *dev, bool enable);
 int sec_input_sysfs_create(struct kobject *kobj);
 void sec_input_sysfs_remove(struct kobject *kobj);
 
