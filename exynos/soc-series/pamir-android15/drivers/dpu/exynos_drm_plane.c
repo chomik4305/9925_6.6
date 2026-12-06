@@ -16,6 +16,7 @@
 #include <drm/drm_fourcc.h>
 #include <drm/drm_blend.h>
 #include <drm/drm_framebuffer.h>
+#include <linux/of.h>
 
 
 #include <exynos_drm_drv.h>
@@ -340,6 +341,83 @@ exynos_drm_plane_create_restriction_property(struct drm_device *drm_dev)
 	if (!p->restriction)
 		return -ENOMEM;
 
+	if (of_machine_is_compatible("samsung,b0s")) {
+		p->legacy_restriction = drm_property_create(drm_dev,
+				DRM_MODE_PROP_IMMUTABLE | DRM_MODE_PROP_BLOB,
+				"hw restrictions", 0);
+		if (!p->legacy_restriction)
+			return -ENOMEM;
+	}
+
+	return 0;
+}
+
+/* Binary layout of the stock S5E9925 "hw restrictions" blob. */
+struct s5e9925_plane_restriction {
+	s32 id;
+	u32 reserved;
+	u64 attr;
+	__u32_range src_f_w;
+	__u32_range src_f_h;
+	__u32_range src_w;
+	__u32_range src_h;
+	u32 src_x_align;
+	u32 src_y_align;
+	__u32_range dst_f_w;
+	__u32_range dst_f_h;
+	__u32_range dst_w;
+	__u32_range dst_h;
+	u32 dst_x_align;
+	u32 dst_y_align;
+	__u32_range blk_w;
+	__u32_range blk_h;
+	u32 blk_x_align;
+	u32 blk_y_align;
+	u32 src_w_rot_max;
+	u32 src_h_rot_max;
+	u32 scale_down;
+	u32 scale_up;
+};
+
+static_assert(sizeof(struct s5e9925_plane_restriction) == 176);
+static_assert(offsetof(struct s5e9925_plane_restriction, attr) == 8);
+static_assert(offsetof(struct s5e9925_plane_restriction, scale_up) == 172);
+
+static int exynos_drm_plane_attach_legacy_restriction(
+		struct drm_device *dev, struct drm_mode_object *obj,
+		struct drm_property *property, const struct dpp_restriction *res)
+{
+	const struct s5e9925_plane_restriction legacy = {
+		.id = res->id,
+		.attr = res->attr,
+		.src_f_w = res->src_f_w,
+		.src_f_h = res->src_f_h,
+		.src_w = res->src_w,
+		.src_h = res->src_h,
+		.src_x_align = res->src_x_align,
+		.src_y_align = res->src_y_align,
+		.dst_f_w = res->dst_f_w,
+		.dst_f_h = res->dst_f_h,
+		.dst_w = res->dst_w,
+		.dst_h = res->dst_h,
+		.dst_x_align = res->dst_x_align,
+		.dst_y_align = res->dst_y_align,
+		.blk_w = res->blk_w,
+		.blk_h = res->blk_h,
+		.blk_x_align = res->blk_x_align,
+		.blk_y_align = res->blk_y_align,
+		.src_w_rot_max = res->src_w_rot_max,
+		.src_h_rot_max = res->src_h_rot_max,
+		.scale_down = res->scale_down,
+		.scale_up = res->scale_up,
+	};
+	struct drm_property_blob *blob;
+
+	blob = drm_property_create_blob(dev, sizeof(legacy), &legacy);
+	if (IS_ERR(blob))
+		return PTR_ERR(blob);
+
+	drm_object_attach_property(obj, property, blob->base.id);
 	return 0;
 }
 
@@ -395,13 +473,16 @@ static int exynos_drm_plane_attach_restriction_property(
 	dpu_res_add_u32(&ptr, &size, DPU_RES_SCALE_UP, &res->scale_up);
 
 
-	blob = drm_property_create_blob(drm_dev, SZ_2K-size, blob_data);
+	blob = drm_property_create_blob(drm_dev, SZ_2K - size, blob_data);
+	kfree(blob_data);
 	if (IS_ERR(blob))
 		return PTR_ERR(blob);
 
 	drm_object_attach_property(obj, p->restriction, blob->base.id);
 
-	kfree(blob_data);
+	if (p->legacy_restriction)
+		return exynos_drm_plane_attach_legacy_restriction(
+				drm_dev, obj, p->legacy_restriction, res);
 
 	return 0;
 }
