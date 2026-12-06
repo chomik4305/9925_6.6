@@ -20,8 +20,14 @@ config DRM_PANEL_SAMSUNG_S6E3FAB
 	  to turn on and off the S6E3FAB panel and it can also supports
 	  panel specific features.
 
+config DRM_PANEL_SAMSUNG_S6E3HAE
+	tristate "Samsung S6E3HAE Rainbow B0 panel"
+	select LCD_CLASS_DEVICE
+	depends on DRM_PANEL_SAMSUNG_COMMON && MACH_B0S_EUR_OPENX
+
 config DRM_PANEL_SAMSUNG_S6E3FAC
 	tristate "Samsung S6E3FAC DSI command mode panel"
+	select LCD_CLASS_DEVICE if MACH_R0S_EUR_OPENX
 	depends on DRM_PANEL_SAMSUNG_COMMON
 	help
 	  This driver supports S6E3FAC panel on samsung SoC. It supports
